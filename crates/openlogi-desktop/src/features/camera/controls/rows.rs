@@ -168,7 +168,7 @@ pub(super) fn control_row(
                     panel.toggle_auto(auto_ix, cx);
                 })),
             format!("camera-control-auto:{}", toggle.name()),
-            tr!("common.auto"),
+            &tr!("common.auto"),
             on,
             pal,
         ));
@@ -216,7 +216,7 @@ fn frequency_row(
                     panel.commit_release(CameraControl::PowerLineFrequency, &uid, &key, value, cx);
                 })),
             format!("camera-frequency:{id}"),
-            label,
+            &label,
             active,
             pal,
         ));
@@ -283,7 +283,7 @@ fn binary_control_row(
                     );
                 })),
             "camera-low-light",
-            if on {
+            &if on {
                 tr!("common.on")
             } else {
                 tr!("common.off")
@@ -325,7 +325,7 @@ const CHIP_W: f32 = 44.;
 fn chip(
     button: BaseButton,
     group: impl Into<SharedString>,
-    label: SharedString,
+    label: &str,
     on: bool,
     pal: Palette,
 ) -> gpui::Div {

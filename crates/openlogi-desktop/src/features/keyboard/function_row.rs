@@ -849,7 +849,7 @@ fn panel_action_rows(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(row_glyph(*icon_path, selected, *pal))
+                                .child(row_glyph(icon_path, selected, *pal))
                                 .child(div().child((*label).to_string())),
                         )
                         .when(selected, |s| s.child(selected_mark(*pal)))
