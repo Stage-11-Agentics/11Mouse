@@ -2,11 +2,12 @@
 
 use crate::state::AppState;
 use crate::ui::components::ProfileTab;
-use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, SelectableStyle as _, Typography as _};
 use gpui::{
     ClickEvent, Context, ElementId, InteractiveElement, MouseButton, MouseDownEvent, ParentElement,
     Role, SharedString, StatefulInteractiveElement as _, Styled, Toggled, div,
-    prelude::FluentBuilder as _, px, rgb,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{IconName, Selectable as _, h_flex, slider::Slider};
@@ -141,11 +142,11 @@ pub(super) fn control_row(
                 .w(px(36.))
                 .flex_shrink_0()
                 .text_right()
-                .text_body()
+                .text_mono()
                 .text_color(if dimmed {
                     pal.text_muted
                 } else {
-                    rgb(ACCENT).into()
+                    pal.text_primary
                 })
                 .child(format!("{value}")),
         );
@@ -157,32 +158,20 @@ pub(super) fn control_row(
         && let Some(toggle) = slider.control.auto_toggle()
         && let Some(auto_ix) = panel.autos.iter().position(|a| a.toggle == toggle)
     {
-        let accent = rgb(ACCENT);
-        auto_cell = auto_cell.child(
+        auto_cell = auto_cell.child(chip(
             BaseButton::new((ElementId::from("camera-control-auto"), toggle.name()))
                 .role(Role::CheckBox)
                 .selected(on)
                 .accessibility_label(tr!("common.auto"))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .px_1p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .border_color(if on { accent.into() } else { pal.border })
-                .text_caption()
-                .text_color(if on { pal.text_primary } else { pal.text_muted })
-                .bg(if on {
-                    pal.control
-                } else {
-                    pal.control
-                })
-                .hover(move |s| s.bg(chip_hover_fill(on, pal)))
-                .focus_visible(move |s| s.bg(chip_hover_fill(on, pal)))
-                .child(tr!("common.auto"))
                 .on_click(cx.listener(move |panel, _: &ClickEvent, _window, cx| {
                     panel.toggle_auto(auto_ix, cx);
                 })),
-        );
+            format!("camera-control-auto:{}", toggle.name()),
+            tr!("common.auto"),
+            on,
+            pal,
+        ));
     }
     row = row.child(auto_cell);
 
@@ -207,9 +196,8 @@ fn frequency_row(
     .filter(|(value, _, _)| slider.range.supports(*value))
     {
         let active = value == current;
-        let accent = rgb(ACCENT);
         let accessibility_label = label.clone();
-        choices = choices.child(
+        choices = choices.child(chip(
             BaseButton::new(("camera-frequency", id))
                 .role(Role::RadioButton)
                 .selected(active)
@@ -220,25 +208,6 @@ fn frequency_row(
                     Toggled::False
                 })
                 .aria_selected(active)
-                .px_1p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .border_color(if active { accent.into() } else { pal.border })
-                .text_caption()
-                .text_color(if active {
-                    pal.text_primary
-                } else {
-                    pal.text_muted
-                })
-                .bg(if active {
-                    pal.control
-                } else {
-                    pal.control
-                })
-                .hover(move |s| s.bg(chip_hover_fill(active, pal)))
-                .focus_visible(move |s| s.bg(chip_hover_fill(active, pal)))
-                .child(label)
                 .on_click(cx.listener(move |panel, _: &ClickEvent, window, cx| {
                     let (Some(key), Some(uid)) = (panel.key.clone(), panel.uid.clone()) else {
                         return;
@@ -246,7 +215,11 @@ fn frequency_row(
                     panel.sliders[ix].seat(value, window, cx);
                     panel.commit_release(CameraControl::PowerLineFrequency, &uid, &key, value, cx);
                 })),
-        );
+            format!("camera-frequency:{id}"),
+            label,
+            active,
+            pal,
+        ));
     }
 
     h_flex()
@@ -274,7 +247,6 @@ fn binary_control_row(
 ) -> gpui::Stateful<gpui::Div> {
     let slider = &panel.sliders[ix];
     let on = slider.value(cx) != 0;
-    let accent = rgb(ACCENT);
     h_flex()
         .id(("camera-control-row", ix))
         .w_full()
@@ -290,31 +262,12 @@ fn binary_control_row(
                 .child(slider.label.clone()),
         )
         .child(div().flex_1())
-        .child(
+        .child(chip(
             BaseButton::new("camera-low-light")
                 .role(Role::CheckBox)
                 .selected(on)
                 .accessibility_label(tr!("camera.low_light_compensation"))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .px_1p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .border_color(if on { accent.into() } else { pal.border })
-                .text_caption()
-                .text_color(if on { pal.text_primary } else { pal.text_muted })
-                .bg(if on {
-                    pal.control
-                } else {
-                    pal.control
-                })
-                .hover(move |s| s.bg(chip_hover_fill(on, pal)))
-                .focus_visible(move |s| s.bg(chip_hover_fill(on, pal)))
-                .child(if on {
-                    tr!("common.on")
-                } else {
-                    tr!("common.off")
-                })
                 .on_click(cx.listener(move |panel, _: &ClickEvent, window, cx| {
                     let (Some(key), Some(uid)) = (panel.key.clone(), panel.uid.clone()) else {
                         return;
@@ -329,37 +282,72 @@ fn binary_control_row(
                         cx,
                     );
                 })),
-        )
+            "camera-low-light",
+            if on {
+                tr!("common.on")
+            } else {
+                tr!("common.off")
+            },
+            on,
+            pal,
+        ))
 }
 
 pub(super) fn reset_button(cx: &mut Context<CameraControlsPanel>) -> gpui::Div {
     let pal = theme::palette(cx);
-    h_flex().w_full().justify_end().child(
+    h_flex().w_full().justify_end().pr_1().child(dsm::bracketed(
+        "camera-controls-reset",
+        pal,
         BaseButton::new("camera-controls-reset")
             .accessibility_label(tr!("camera.reset_to_defaults"))
             .px_2p5()
             .py_0p5()
-            .rounded_md()
             .border_1()
             .border_color(pal.border)
             .bg(pal.control)
-            .hover(|s| s.bg(pal.control_hover))
-            .focus_visible(|s| s.bg(pal.control_hover))
+            .focus_visible(move |s| s.border_color(pal.ink))
             .text_caption()
             .text_color(pal.text_muted)
             .child(tr!("camera.reset_to_defaults"))
             .on_click(cx.listener(|panel, _: &ClickEvent, window, cx| {
                 panel.reset(window, cx);
             })),
-    )
+    ))
 }
 
-fn chip_hover_fill(selected: bool, pal: Palette) -> gpui::Hsla {
-    if selected {
-        pal.control_hover
-    } else {
-        pal.control_hover
-    }
+/// Width of a camera choice chip, wide enough for its longest word (`50 HZ`)
+/// so `ON` and `OFF` swap in place.
+const CHIP_W: f32 = 44.;
+
+/// A square chip for a camera choice: a mono placard on the sheet, inverted
+/// while on or chosen, bracketed under the pointer. `button` carries the
+/// chip's identity, semantics and click; this owns only its look.
+fn chip(
+    button: BaseButton,
+    group: impl Into<SharedString>,
+    label: SharedString,
+    on: bool,
+    pal: Palette,
+) -> gpui::Div {
+    dsm::bracketed(
+        group,
+        pal,
+        button
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(CHIP_W))
+            .h(px(22.))
+            .border_1()
+            .border_color(if on { pal.inv_bg } else { pal.border })
+            .bg(pal.page)
+            .text_placard()
+            .text_color(if on { pal.text_primary } else { pal.text_muted })
+            .selected_fill(on, pal)
+            .cursor_pointer()
+            .focus_visible(move |s| s.border_color(pal.ink))
+            .child(SharedString::from(label.to_uppercase())),
+    )
 }
 
 fn builtin_label(id: &str) -> SharedString {
