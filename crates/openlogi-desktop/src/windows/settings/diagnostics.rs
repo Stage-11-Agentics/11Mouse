@@ -2,51 +2,61 @@
 //! event stream — a common pointer-lag cause — and, in debug builds, dumps the
 //! full event-tap list plus a live event monitor.
 
-use crate::ui::theme::Typography as _;
 #[cfg(not(debug_assertions))]
 use openlogi_hook::Hook;
 
+use gpui::{App, InteractiveElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_component::v_flex;
+
+use super::sheet::{self, Sheet};
 #[cfg(debug_assertions)]
-use super::AppState;
-use super::{
-    App, Axis, IconName, IntoElement, Palette, ParentElement, SettingField, SettingGroup,
-    SettingItem, SettingPage, Styled, div, v_flex,
-};
+use crate::state::AppState;
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
 
 /// The Diagnostics page: the curated input-conflict check, plus (debug) the raw
 /// tap list and the live event monitor polled by
 /// [`SettingsView`](super::SettingsView)'s task.
-pub(super) fn diagnostics_page() -> SettingPage {
-    SettingPage::new(tr!("diagnostics.diagnostics"))
-        .icon(IconName::Info)
-        .resettable(false)
-        .group(
-            SettingGroup::new().item(
-                SettingItem::new(
-                    tr!("diagnostics.input_interception"),
-                    SettingField::render(move |_, _, cx| input_conflict_field(cx)),
-                )
-                .description(tr!(
-                    "diagnostics.input_interception_description"
-                ))
-                // Vertical: the status + tap list are wide, multi-line content,
-                // not a compact right-side control — stacking them full-width
-                // below the title lets the lines wrap instead of overflowing.
-                .layout(Axis::Vertical),
-            ),
-        )
+pub(super) fn sheet(cx: &App) -> Sheet {
+    let pal = theme::palette(cx);
+    let taps = current_taps(cx);
+    let sheet = Sheet::new(tr!("diagnostics.diagnostics_lede")).zone(
+        tr!("diagnostics.zone_input"),
+        sheet::rows().child(dsm::sheet_row_stacked(
+            tr!("diagnostics.input_interception"),
+            Some(tr!("diagnostics.input_interception_description")),
+            input_conflict_field(&taps, pal),
+            pal,
+        )),
+        pal,
+    );
+    debug_zones(sheet, &taps, pal, cx)
 }
 
-/// Live status: the curated known-conflict check over the current event taps
-/// (see [`current_taps`]), plus (debug) the full tap list. Re-rendered whenever
-/// the window repaints.
-fn input_conflict_field(cx: &mut App) -> gpui::Div {
-    let pal = crate::ui::theme::palette(cx);
-    let taps = current_taps(cx);
+/// Debug builds append the raw tap list and the live event monitor.
+#[cfg(debug_assertions)]
+fn debug_zones(
+    sheet: Sheet,
+    taps: &[openlogi_hook::EventTapInfo],
+    pal: Palette,
+    cx: &App,
+) -> Sheet {
+    sheet
+        .zone("Event taps", debug_tap_list(taps, pal), pal)
+        .zone("Live events", monitor_list(pal, cx), pal)
+}
 
+#[cfg(not(debug_assertions))]
+fn debug_zones(sheet: Sheet, _: &[openlogi_hook::EventTapInfo], _: Palette, _: &App) -> Sheet {
+    sheet
+}
+
+/// The curated known-conflict check over the current event taps (see
+/// [`current_taps`]): a status word and the line that explains it.
+fn input_conflict_field(taps: &[openlogi_hook::EventTapInfo], pal: Palette) -> gpui::Div {
     // Dedup the product names of input-gating taps owned by known conflicts.
     let mut conflicts: Vec<&'static str> = Vec::new();
-    for tap in &taps {
+    for tap in taps {
         if tap.gates_input()
             && let Some(name) = tap.known_input_conflict()
             && !conflicts.contains(&name)
@@ -55,27 +65,34 @@ fn input_conflict_field(cx: &mut App) -> gpui::Div {
         }
     }
 
-    let mut col = v_flex().w_full().gap_1();
+    let field = v_flex()
+        .w_full()
+        .gap(px(6.))
+        .debug_selector(|| "diagnostics-input-conflict".into());
     if conflicts.is_empty() {
-        col = col.child(
-            div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(tr!("diagnostics.no_other_app_is_intercepting_mouse_input")),
-        );
+        field
+            .child(dsm::status(
+                StatusMark::On,
+                tr!("diagnostics.status_clear"),
+                pal,
+            ))
+            .child(sheet::caption(
+                tr!("diagnostics.no_other_app_is_intercepting_mouse_input"),
+                pal,
+            ))
     } else {
-        col = col.child(div().text_body().text_color(pal.text_primary).child(tr!(
-            "diagnostics.input_interception_detected",
-            apps => conflicts.join(", ")
-        )));
+        // Another app in the stream is the one thing here that needs the user.
+        field
+            .child(dsm::status(
+                StatusMark::Live,
+                tr!("diagnostics.status_intercepted"),
+                pal,
+            ))
+            .child(div().text_body().text_color(pal.text_primary).child(tr!(
+                "diagnostics.input_interception_detected",
+                apps => conflicts.join(", ")
+            )))
     }
-
-    #[cfg(debug_assertions)]
-    {
-        col = col.child(debug_tap_list(&taps, pal));
-        col = col.child(monitor_list(pal, cx));
-    }
-    col
 }
 
 /// The event taps the conflict check inspects. Debug builds read the snapshot
@@ -98,47 +115,46 @@ fn current_taps(cx: &App) -> Vec<openlogi_hook::EventTapInfo> {
     }
 }
 
-/// Debug-only live event monitor: the events the agent's hook has observed,
-/// newest first. Polled into [`AppState`] by
-/// [`SettingsView`](super::SettingsView)'s task.
+/// How many monitor lines the live list keeps. The list always draws this
+/// many rows (`—` for the empty ones), so a new event never pushes the page.
 #[cfg(debug_assertions)]
-fn monitor_list(pal: Palette, cx: &mut App) -> impl IntoElement {
+const MONITOR_ROWS: usize = 20;
+
+/// Debug-only live event monitor: the events the agent's hook has observed,
+/// newest first, in a fixed-height ruled table. Polled into [`AppState`] by
+/// [`SettingsView`](super::SettingsView)'s task. English-only by design — a
+/// developer aid, not a shipped string.
+#[cfg(debug_assertions)]
+fn monitor_list(pal: Palette, cx: &App) -> gpui::Div {
     let lines: Vec<String> = AppState::try_global(cx)
         .map(|state| state.read(cx))
         .map(|s| {
             s.monitor_events()
                 .iter()
                 .rev()
-                .take(20)
+                .take(MONITOR_ROWS)
                 .map(format_monitor_event)
                 .collect()
         })
         .unwrap_or_default();
-
-    let mut col = v_flex().w_full().mt_2().gap_1().child(
-        div()
-            .text_caption()
-            .text_color(pal.text_muted)
-            .child("Live events (newest first)"),
-    );
-    if lines.is_empty() {
-        col = col.child(
-            div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child("(click or scroll to see what the hook receives)"),
-        );
-    } else {
-        for line in lines {
-            col = col.child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_primary)
-                    .child(line),
-            );
-        }
-    }
-    col
+    let empty = lines.is_empty();
+    let rows = (0..MONITOR_ROWS).map(|index| {
+        let text = lines
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| "\u{2014}".into());
+        mono_line(format!("{:02}", index + 1), text, index < lines.len(), pal)
+    });
+    sheet::rows()
+        .child(sheet::caption(
+            if empty {
+                "Click or scroll to see what the hook receives. Newest first."
+            } else {
+                "Newest first."
+            },
+            pal,
+        ))
+        .children(rows)
 }
 
 #[cfg(debug_assertions)]
@@ -155,31 +171,57 @@ fn format_monitor_event(event: &openlogi_ipc::MonitorEvent) -> String {
     }
 }
 
-/// Debug-only raw dump of every event tap: owner, location, mode, enabled. Taps
-/// that gate the HID stream are highlighted, since those are the lag-relevant
-/// ones. English-only by design — a developer aid, not a shipped string.
+/// Debug-only raw dump of every event tap as a ruled table: owner, pid,
+/// location, mode, enabled. Taps that gate the HID stream read in the primary
+/// ink, since those are the lag-relevant ones. English-only by design.
 #[cfg(debug_assertions)]
-fn debug_tap_list(taps: &[openlogi_hook::EventTapInfo], pal: Palette) -> impl IntoElement {
-    let mut col = v_flex().w_full().mt_2().gap_1().child(
-        div()
-            .text_caption()
-            .text_color(pal.text_muted)
-            .child(format!("{} event tap(s)", taps.len())),
-    );
-    for tap in taps {
-        let owner = tap.owner_name.as_deref().unwrap_or("(unknown)");
-        let mode = if tap.active { "active" } else { "listen" };
-        let line = format!(
-            "{owner} (pid {}) — {:?} {mode} enabled={}",
-            tap.owner_pid, tap.location, tap.enabled
-        );
-        let row = div().text_caption().child(line);
-        let row = if tap.gates_input() {
-            row.text_color(pal.text_primary)
-        } else {
-            row.text_color(pal.text_muted)
-        };
-        col = col.child(row);
-    }
-    col
+fn debug_tap_list(taps: &[openlogi_hook::EventTapInfo], pal: Palette) -> gpui::Div {
+    let header = sheet::caption(format!("{} event tap(s)", taps.len()), pal);
+    sheet::rows()
+        .child(header)
+        .children(taps.iter().enumerate().map(|(index, tap)| {
+            let owner = tap.owner_name.as_deref().unwrap_or("(unknown)");
+            let mode = if tap.active { "active" } else { "listen" };
+            let line = format!(
+                "{owner} \u{00b7} pid {} \u{00b7} {:?} \u{00b7} {mode} \u{00b7} enabled={}",
+                tap.owner_pid, tap.location, tap.enabled
+            );
+            mono_line(format!("{:02}", index + 1), line, tap.gates_input(), pal)
+        }))
+}
+
+/// One row of a debug table: a mono index column and a mono line, a hairline
+/// under it. `strong` lines read in the primary ink, the rest in the meta
+/// colour.
+#[cfg(debug_assertions)]
+fn mono_line(index: String, text: String, strong: bool, pal: Palette) -> gpui::Div {
+    v_flex()
+        .w_full()
+        .child(
+            gpui_component::h_flex()
+                .w_full()
+                .gap(px(12.))
+                .py(px(5.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(20.))
+                        .text_mono()
+                        .text_color(pal.text_dim)
+                        .child(index),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_mono()
+                        .text_color(if strong {
+                            pal.text_primary
+                        } else {
+                            pal.text_muted
+                        })
+                        .child(text),
+                ),
+        )
+        .child(dsm::rule_soft(pal))
 }

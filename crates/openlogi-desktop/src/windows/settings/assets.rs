@@ -1,16 +1,22 @@
 //! Assets (device-image cache) settings page.
 
-use crate::ui::theme::Typography as _;
-use gpui_base::Button as BaseButton;
 use std::time::Duration;
 
-use crate::ui::components::control_select;
-
-use super::{
-    App, AppState, AssetCommand, AssetControl, AssetSourcePreference, Entity, IconName, IndexPath,
-    InteractiveElement, IntoElement, Palette, ParentElement, SelectItem, SelectState, SettingField,
-    SettingGroup, SettingItem, SettingPage, SettingsView, SharedString, Styled, div, px,
+use gpui::{App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div, px};
+use gpui_component::{
+    IndexPath, Selectable as _,
+    select::{SelectItem, SelectState},
 };
+use openlogi_core::config::AssetSourcePreference;
+
+use super::SettingsView;
+use super::sheet::{self, Sheet};
+use crate::services::assets::sync::{AssetCommand, AssetControl};
+use crate::state::AppState;
+use crate::ui::components::{Toggle, control_select};
+use crate::ui::dsm;
+use crate::ui::theme;
+use crate::windows::SheetButton;
 
 #[derive(Clone)]
 pub(super) struct AssetSourceOption {
@@ -57,109 +63,96 @@ pub(super) fn selected_source_index(
     IndexPath::default().row(row)
 }
 
-pub(super) fn assets_page(
-    view: Entity<SettingsView>,
-    asset_source_select: Entity<SelectState<Vec<AssetSourceOption>>>,
+pub(super) fn sheet(
+    view: &Entity<SettingsView>,
+    asset_source_select: &Entity<SelectState<Vec<AssetSourceOption>>>,
     cache_desc: SharedString,
-) -> SettingPage {
-    let refresh_view = view.clone();
-    let group = SettingGroup::new()
-        .item(
-            SettingItem::new(
-                tr!("assets.asset_source"),
-                SettingField::render(move |_, _, _| {
-                    asset_source_select_field(asset_source_select.clone())
-                }),
-            )
-            .description(tr!("assets.asset_source_description")),
-        )
-        .item(
-            SettingItem::new(
-                tr!("assets.automatically_download_device_images"),
-                SettingField::switch(
-                    |cx| {
-                        AppState::try_read(cx).is_none_or(|s| s.app_settings().auto_download_assets)
-                    },
-                    |enabled, cx| {
-                        AppState::apply(cx, |state| state.commit_auto_download_assets(enabled));
-                        // Re-enabling should fetch right away, not wait for the
-                        // next device event.
-                        if enabled {
-                            send_asset_command(cx, AssetCommand::Refresh);
-                        }
-                    },
-                ),
-            )
-            .description(tr!("assets.automatic_device_images_description")),
-        )
-        .item(
-            SettingItem::new(
-                tr!("assets.refresh_assets"),
-                SettingField::render(move |_, _, cx| {
-                    let view = refresh_view.clone();
-                    let pal = crate::ui::theme::palette(cx);
-                    action_button("assets-refresh", tr!("common.refresh"), pal, move |cx| {
+    cx: &App,
+) -> Sheet {
+    let pal = theme::palette(cx);
+    let source = sheet::rows()
+        .child(dsm::sheet_row(
+            tr!("assets.asset_source"),
+            Some(tr!("assets.asset_source_description")),
+            asset_source_select_field(asset_source_select),
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("assets.automatically_download_device_images"),
+            Some(tr!("assets.automatic_device_images_description")),
+            Toggle::new("auto-download-assets")
+                .selected(
+                    AppState::try_read(cx).is_none_or(|s| s.app_settings().auto_download_assets),
+                )
+                .on_change(|enabled, _, cx| {
+                    let enabled = *enabled;
+                    AppState::apply(cx, |state| state.commit_auto_download_assets(enabled));
+                    // Re-enabling should fetch right away, not wait for the
+                    // next device event.
+                    if enabled {
                         send_asset_command(cx, AssetCommand::Refresh);
-                        // Give the spawned sync a moment to land small fetches,
-                        // then re-quote the size row so the click visibly did
-                        // something. Best-effort — a longer sync is caught by
-                        // the next action or window reopen.
-                        refresh_cache_desc_after(&view, Duration::from_secs(2), cx);
-                    })
+                    }
                 }),
-            )
-            .description(tr!("assets.refresh_device_images_description")),
-        )
-        .item(
-            SettingItem::new(
-                tr!("assets.clear_cache"),
-                SettingField::render(move |_, _, cx| {
-                    let view = view.clone();
-                    let pal = crate::ui::theme::palette(cx);
-                    action_button("assets-clear", tr!("common.clear"), pal, move |cx| {
-                        send_asset_command(cx, AssetCommand::ClearCache);
-                        // The wipe runs on the main loop's channel arm, not
-                        // synchronously here — without a recompute the row
-                        // keeps quoting the pre-Clear size until the window
-                        // reopens, which reads as the button doing nothing.
-                        refresh_cache_desc_after(&view, Duration::from_millis(750), cx);
-                    })
-                }),
-            )
-            .description(cache_desc),
-        )
-        .item(
-            SettingItem::new(
-                tr!("assets.cache_location"),
-                SettingField::render(move |_, _, cx| {
-                    let pal = crate::ui::theme::palette(cx);
-                    action_button("assets-open", tr!("common.open"), pal, |_| {
-                        crate::services::assets::reveal_cache_in_file_manager();
-                    })
-                }),
-            )
-            .description(tr!("assets.show_downloaded_images_description")),
-        );
+            pal,
+        ));
 
-    SettingPage::new(tr!("assets.assets"))
-        .icon(IconName::HardDrive)
-        .resettable(false)
-        .group(group)
+    let refresh_view = view.clone();
+    let clear_view = view.clone();
+    let cache = sheet::rows()
+        .child(dsm::sheet_row(
+            tr!("assets.refresh_assets"),
+            Some(tr!("assets.refresh_device_images_description")),
+            SheetButton::new("assets-refresh", tr!("common.refresh")).on_click(move |_, _, cx| {
+                send_asset_command(cx, AssetCommand::Refresh);
+                // Give the spawned sync a moment to land small fetches,
+                // then re-quote the size row so the click visibly did
+                // something. Best-effort — a longer sync is caught by
+                // the next action or window reopen.
+                refresh_cache_desc_after(&refresh_view, Duration::from_secs(2), cx);
+            }),
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("assets.clear_cache"),
+            Some(cache_desc),
+            SheetButton::new("assets-clear", tr!("common.clear")).on_click(move |_, _, cx| {
+                send_asset_command(cx, AssetCommand::ClearCache);
+                // The wipe runs on the main loop's channel arm, not
+                // synchronously here — without a recompute the row
+                // keeps quoting the pre-Clear size until the window
+                // reopens, which reads as the button doing nothing.
+                refresh_cache_desc_after(&clear_view, Duration::from_millis(750), cx);
+            }),
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("assets.cache_location"),
+            Some(tr!("assets.show_downloaded_images_description")),
+            SheetButton::new("assets-open", tr!("common.open")).on_click(|_, _, _| {
+                crate::services::assets::reveal_cache_in_file_manager();
+            }),
+            pal,
+        ));
+
+    Sheet::new(tr!("assets.assets_lede"))
+        .zone(tr!("assets.zone_source"), source, pal)
+        .zone(tr!("assets.zone_cache"), cache, pal)
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "built inside an `Fn` render closure, so a `&Entity` parameter would make \
-              the returned element borrow a captured variable; `Entity` is a cheap handle"
-)]
 fn asset_source_select_field(
-    asset_source_select: Entity<SelectState<Vec<AssetSourceOption>>>,
+    asset_source_select: &Entity<SelectState<Vec<AssetSourceOption>>>,
 ) -> impl IntoElement {
-    div().flex_shrink_0().w(px(220.)).h_6().child(
-        control_select(&asset_source_select)
-            .w(px(220.))
-            .menu_width(px(220.)),
-    )
+    // The Select's root is `size_full`, so pin it to a fixed-size box instead
+    // of letting it consume the whole row.
+    div()
+        .flex_shrink_0()
+        .w(px(220.))
+        .h(px(theme::CONTROL_H))
+        .child(
+            control_select(asset_source_select)
+                .w(px(220.))
+                .menu_width(px(220.)),
+        )
 }
 
 /// Re-walk the cache and swap the size blurb into the view after `delay`. The
@@ -191,30 +184,6 @@ pub(super) fn cache_size_description() -> SharedString {
     )]
     let mb = crate::services::assets::cache_size_bytes() as f64 / 1024.0 / 1024.0;
     tr!("assets.downloaded_images_size", size => format!("{mb:.1} MB"))
-}
-
-/// A small bordered text button matching the permission rows' "Open" control.
-fn action_button(
-    id: &'static str,
-    label: SharedString,
-    pal: Palette,
-    on_click: impl Fn(&mut App) + 'static,
-) -> impl IntoElement {
-    BaseButton::new(id)
-        .accessibility_label(label.clone())
-        .flex_shrink_0()
-        .px_2()
-        .py_1()
-        .rounded(pal.control_radius)
-        .border_1()
-        .border_color(pal.border)
-        .text_caption()
-        .cursor_pointer()
-        .bg(pal.control)
-        .hover(move |s| s.bg(pal.control_hover))
-        .focus_visible(move |s| s.bg(pal.control_hover))
-        .child(label)
-        .on_click(move |_, _, cx| on_click(cx))
 }
 
 /// Push a manual asset action to the main loop's [`AssetControl`] channel.

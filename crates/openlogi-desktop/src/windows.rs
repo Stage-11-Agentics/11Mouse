@@ -14,15 +14,27 @@ pub mod main_window;
 pub mod settings;
 pub mod update_consent;
 
-use crate::ui::theme::Typography as _;
+use std::rc::Rc;
+
+use crate::ui::dsm;
+use crate::ui::theme::{self, Typography as _};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Global, IntoElement, ParentElement as _, Pixels, Render,
-    SharedString, Size, Styled as _, Subscription, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, div,
+    App, AppContext as _, Bounds, ClickEvent, Context, ElementId, FontWeight, Global,
+    InteractiveElement, Interactivity, IntoElement, ParentElement as _, Pixels, Render, RenderOnce,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div,
+    prelude::FluentBuilder as _, px,
 };
+use gpui_base::Button as BaseButton;
 use gpui_component::{ActiveTheme as _, Root, TitleBar};
 use openlogi_core::brand::APP_ID;
 use tracing::warn;
+
+/// The environment variable a screenshot run sets to open one screen once the
+/// app is up: `settings:<page>` opens the Settings window at that page
+/// ([`settings::preview_page`]); `device:` specs belong to the main window.
+/// Any other value is ignored.
+pub(crate) const PREVIEW_OPEN_ENV: &str = "OPENLOGI_PREVIEW_OPEN";
 
 /// One live handle per auxiliary window, stored as a GPUI global so the menu
 /// actions and footer links can find an already-open window and focus it.
@@ -72,9 +84,9 @@ pub fn aux_title_bar(title: impl Into<SharedString>, cx: &App) -> impl IntoEleme
             .flex()
             .items_center()
             .justify_center()
-            .text_body()
+            .text_placard()
             .text_color(cx.theme().muted_foreground)
-            .child(title),
+            .child(title.to_uppercase()),
     )
 }
 
@@ -165,5 +177,138 @@ pub fn open_or_focus<V: AuxWindow + 'static>(
             *slot(cx.default_global::<WindowRegistry>()) = Some(handle);
         }
         Err(e) => warn!(error = %e, title = %title, "could not open auxiliary window"),
+    }
+}
+
+type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A Datasheet Mono button for the Settings sheets and the auxiliary windows:
+/// square, a 1 px edge, the label in the grotesk. [`Self::primary`] inverts it
+/// (the screen's one move); [`Self::external`] sets the label as a mono
+/// placard with a `↗`, for links that leave the app.
+///
+/// Hover draws brackets outside the corners and nothing else; mouse-down dims
+/// the label; keyboard focus is a 1 px ink edge. A disabled button cannot be
+/// clicked, so it takes no brackets.
+#[derive(IntoElement)]
+pub(crate) struct SheetButton {
+    id: ElementId,
+    base: BaseButton,
+    label: SharedString,
+    primary: bool,
+    external: bool,
+    disabled: bool,
+    min_width: Option<Pixels>,
+    on_click: Option<ClickHandler>,
+}
+
+impl SheetButton {
+    pub(crate) fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        let id = id.into();
+        Self {
+            base: BaseButton::new(id.clone()),
+            id,
+            label: label.into(),
+            primary: false,
+            external: false,
+            disabled: false,
+            min_width: None,
+            on_click: None,
+        }
+    }
+
+    /// The screen's primary action: inverted, ink fill and sheet-coloured text.
+    #[must_use]
+    pub(crate) fn primary(mut self) -> Self {
+        self.primary = true;
+        self
+    }
+
+    /// A link out of the app: mono uppercase label with a trailing `↗`.
+    #[must_use]
+    pub(crate) fn external(mut self) -> Self {
+        self.external = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Reserve a width for labels that swap ("Copy" / "Copied!"), so the
+    /// button never resizes when its text changes.
+    #[must_use]
+    pub(crate) fn min_w(mut self, width: Pixels) -> Self {
+        self.min_width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl InteractiveElement for SheetButton {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.base.interactivity()
+    }
+}
+
+impl RenderOnce for SheetButton {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let pal = theme::palette(cx);
+        let (fill, ink, edge, focus_edge) = if self.primary {
+            (pal.inv_bg, pal.inv_fg, pal.inv_bg, pal.inv_fg)
+        } else {
+            (pal.page, pal.text_primary, pal.border, pal.ink)
+        };
+        let label: SharedString = if self.external {
+            format!("{} \u{2197}", self.label.to_uppercase()).into()
+        } else {
+            self.label.clone()
+        };
+        let disabled = self.disabled;
+        let external = self.external;
+        let button = self
+            .base
+            .accessibility_label(self.label)
+            .disabled(disabled)
+            .flex_none()
+            .h(px(theme::CONTROL_H))
+            .px(px(14.))
+            .when_some(self.min_width, |button, width| button.min_w(width))
+            .border_1()
+            .border_color(edge)
+            .bg(fill)
+            .text_color(ink)
+            .map(|button| {
+                if external {
+                    button.text_placard()
+                } else {
+                    button.text_caption().font_weight(FontWeight::MEDIUM)
+                }
+            })
+            .whitespace_nowrap()
+            .when(disabled, |button| button.opacity(0.45))
+            .when(!disabled, |button| {
+                button.cursor_pointer().active(|style| style.opacity(0.55))
+            })
+            .focus_visible(move |style| style.border_color(focus_edge))
+            .child(label)
+            .when_some(self.on_click, |button, handler| {
+                button.on_click(move |event, window, cx| handler(event, window, cx))
+            });
+        if disabled {
+            div().flex().flex_none().child(button)
+        } else {
+            dsm::bracketed(format!("sheet-button:{:?}", self.id), pal, button).flex_none()
+        }
     }
 }
