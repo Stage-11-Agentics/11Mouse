@@ -3,10 +3,10 @@
 //!
 //! The overlay opens the ring as a three-by-three keypad under the cursor, and
 //! the settings app previews the same keypad in its ring editor. The cell
-//! size, the gap, where each of the eight positions sits and the compass code
-//! its readout shows are decided here once, so the preview cannot drift from
-//! the ring it edits. Window placement, colours and the readout row stay with
-//! each frontend.
+//! size, the gap, the sheet around the keypad and its readout row, the glyph
+//! sizes, where each of the eight positions sits and the compass code its
+//! readout shows are decided here once, so the preview cannot drift from the
+//! ring it edits. Window placement and colours stay with each frontend.
 
 use openlogi_core::binding::ActionRingSlot;
 
@@ -16,6 +16,17 @@ pub const CELL: f32 = 48.0;
 pub const GAP: f32 = 8.0;
 /// Edge of the whole keypad: three cells and the two gaps between them.
 pub const GRID: f32 = 3.0 * CELL + 2.0 * GAP;
+/// Padding of the sheet the keypad sits on, on every side of the keypad.
+pub const SHEET_PAD: f32 = 10.0;
+/// Height of the ruled readout row under the keypad, below a 1 px rule.
+pub const READOUT_H: f32 = 28.0;
+/// Width the readout reserves for the widest compass code (`NE`), so the
+/// action name beside it never moves.
+pub const COMPASS_W: f32 = 18.0;
+/// Edge of a populated cell's action glyph.
+pub const GLYPH: f32 = 22.0;
+/// Edge of the cancel mark in the centre cell.
+pub const CANCEL_GLYPH: f32 = 16.0;
 
 /// Keypad column and row of a ring position, each in `-1..=1`, with the
 /// centre (cancel) cell at `(0, 0)` and rows counting down the screen. The

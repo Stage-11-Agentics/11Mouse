@@ -17,7 +17,10 @@ use openlogi_core::binding::{
     ActionRingConfig, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot,
 };
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
-use openlogi_ui::ring_keypad::{CELL, GRID, cell_offset, compass, grid_position};
+use openlogi_ui::ring_keypad::{
+    CANCEL_GLYPH, CELL, COMPASS_W, GLYPH, GRID, READOUT_H, SHEET_PAD as KEYPAD_PAD, cell_offset,
+    compass, grid_position,
+};
 
 use self::action_icons::action_icon_path;
 use self::editor::action_library;
@@ -187,17 +190,6 @@ fn current_device_supports_haptics(cx: &Context<ActionRingPanel>) -> bool {
         })
     })
 }
-
-/// Sheet padding around the keypad, and the ruled readout row under it: the
-/// overlay's numbers, so the preview reads as the ring it edits.
-const KEYPAD_PAD: f32 = 10.0;
-const READOUT_H: f32 = 28.0;
-/// The glyph of a populated cell, and of the centre cancel mark.
-const GLYPH: f32 = 22.0;
-const CANCEL_GLYPH: f32 = 16.0;
-/// Width reserved for the widest compass code (`NE`), so the action label
-/// beside it never moves when the selection changes.
-const COMPASS_W: f32 = 18.0;
 
 /// The ring as the overlay draws it: a three-by-three keypad on a ruled sheet,
 /// with the readout row under it naming the selected slot.

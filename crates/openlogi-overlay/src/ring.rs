@@ -15,9 +15,13 @@ use gpui::{
 use openlogi_core::binding::{Action, ActionRingSlot};
 use openlogi_ipc::ActionRingInvocation;
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
-// The keypad itself (cell, gap, where each position sits, its compass code) is
-// shared with the settings app's ring editor, so the preview cannot drift.
-use openlogi_ui::ring_keypad::{CELL, GRID, cell_offset, compass, grid_position};
+// The keypad and its sheet (cell, gap, padding, readout row, glyph sizes,
+// where each position sits, its compass code) are shared with the settings
+// app's ring editor, so the preview cannot drift.
+use openlogi_ui::ring_keypad::{
+    CANCEL_GLYPH, CELL, COMPASS_W, GLYPH as GLYPH_SIZE, GRID, READOUT_H as READOUT,
+    SHEET_PAD as PAD, cell_offset, compass, grid_position,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,12 +30,9 @@ use tokio::sync::mpsc;
 use crate::ipc::OverlayCommand;
 use crate::session::{ClickAwaySession, ShowingRing};
 
-/// Sheet padding around the keypad, and the ruled readout row under it. The
+/// Room for the floating shadow between the sheet and the window edge. The
 /// keypad is centred on the cursor, so the centre (cancel) cell is where the
 /// pointer lands.
-const PAD: f32 = 10.0;
-const READOUT: f32 = 28.0;
-/// Room for the floating shadow between the sheet and the window edge.
 const MARGIN: f32 = 18.0;
 /// The window is square and centred on the cursor, so it is sized by the
 /// sheet's longest reach from the keypad centre: down through the readout.
@@ -41,7 +42,6 @@ const SHEET_LEFT: f32 = CENTER - GRID / 2.0 - PAD;
 const SHEET_TOP: f32 = CENTER - GRID / 2.0 - PAD;
 const SHEET_WIDTH: f32 = GRID + 2.0 * PAD;
 const SHEET_HEIGHT: f32 = GRID + 2.0 * PAD + 1.0 + READOUT;
-const GLYPH_SIZE: f32 = 22.0;
 /// Edge of the square box a user-supplied slot image is fitted into.
 const CUSTOM_ICON_SIZE: f32 = 32.0;
 /// Hover brackets: four L marks outside the cell's corners.
@@ -495,7 +495,7 @@ impl RingView {
             .child(
                 svg()
                     .path(RING_CANCEL_ICON)
-                    .size(px(16.0))
+                    .size(px(CANCEL_GLYPH))
                     .flex_none()
                     .text_color(if self.cancel_hovered {
                         palette.text
@@ -582,7 +582,7 @@ impl RingView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(18.0))
+                    .w(px(COMPASS_W))
                     .text_right()
                     .text_color(palette.text_2)
                     .child(SharedString::from(code)),
