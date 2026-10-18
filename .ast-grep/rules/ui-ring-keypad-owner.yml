@@ -1,0 +1,29 @@
+# Owner: openlogi_ui::ring_keypad — the Actions Ring keypad geometry: the cell
+# edge, the gap, the sheet padding and readout height, where each of the eight
+# positions sits (grid_position, cell_offset) and the compass code a readout
+# shows. The overlay draws the live ring from it and the settings app previews
+# the same keypad in its ring editor.
+id: ui-ring-keypad-owner
+language: rust
+severity: error
+message: The ring keypad geometry lives in openlogi_ui::ring_keypad; use its constants and grid_position / cell_offset / compass instead of a second copy here.
+note: |
+  The overlay's ring and the settings app's ring editor drew the same 3×3
+  keypad from two copies of the numbers. See "Single source of truth" in
+  AGENTS.md.
+files:
+  - crates/openlogi-overlay/src/**/*.rs
+  - crates/openlogi-desktop/src/**/*.rs
+ignores:
+  - "**/tests.rs"
+  - "**/tests/**"
+rule:
+  any:
+    - pattern: const CELL: f32 = $V;
+    - pattern: const GAP: f32 = $V;
+    - pattern: const GRID: f32 = $V;
+    - all:
+        - kind: function_item
+        - has:
+            field: name
+            regex: '^(grid_position|cell_offset|compass)$'
