@@ -1,13 +1,19 @@
-//! Canvas-painted leader lines from each hotspot to its side-label anchor.
+//! Canvas-painted leader lines from each hotspot to its side-label anchor:
+//! the 1 px leader of an engineering-drawing callout.
 //!
 //! Each polyline is hotspot-centre → short horizontal stub → diagonal to the
-//! label anchor. The control being interacted with gets a blue, thicker line;
-//! the other controls keep muted lines so their mapping remains visible.
+//! label anchor. Every leader stays 1 px with square ends; only its colour
+//! carries the callout's [`Tone`]: dim at rest so every mapping stays
+//! readable, ink while the control is hovered or selected, orange while it is
+//! physically pressed.
 
-use gpui::{Bounds, PathBuilder, Pixels, Point, Window, hsla, point, px, rgb};
+use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px};
 
-use super::hotspots::{Hotspot, MouseControlId};
-use crate::ui::theme::ACCENT;
+use super::hotspots::{CalloutFocus, Hotspot, MouseControlId, Tone};
+use crate::ui::theme::{self, Palette};
+
+/// Every leader is a 1 px line, whatever its tone.
+const LEADER_W: f32 = 1.;
 
 /// Length of the horizontal stub before turning toward the label.
 /// Kept small enough to fit inside the gap between mouse and card so
@@ -43,28 +49,44 @@ pub struct Geometry {
     pub card_edge_inset: f32,
 }
 
+/// The colour a leader is drawn in for `tone`.
+pub(crate) fn leader_color(tone: Tone, pal: Palette) -> Hsla {
+    match tone {
+        Tone::Rest => pal.text_dim,
+        Tone::Lit => pal.ink,
+        Tone::Live => theme::accent(),
+    }
+}
+
 /// Paint every leader line. Hotspot coords are mouse-local; label `y`
 /// is canvas-local. Everything is converted to window-absolute before
 /// being handed to `PathBuilder` — `paint_path` expects absolute coords
-/// and there is no implicit canvas-to-window transform.
-pub fn paint(
+/// and there is no implicit canvas-to-window transform. Resting leaders go
+/// down first so a lit or live one is never drawn under a crossing.
+pub(crate) fn paint(
     canvas_bounds: Bounds<Pixels>,
     geometry: Geometry,
     hotspots: &[Hotspot],
     labels: &[Label],
-    highlighted: Option<MouseControlId>,
+    focus: CalloutFocus,
+    pal: Palette,
     window: &mut Window,
 ) {
-    for label in labels {
-        let Some(hotspot) = hotspots.iter().find(|h| h.id == label.id) else {
-            continue;
-        };
+    let mut leaders: Vec<(Tone, Hotspot, Label)> = labels
+        .iter()
+        .filter_map(|label| {
+            let hotspot = hotspots.iter().find(|h| h.id == label.id)?;
+            Some((focus.tone(label.id), *hotspot, *label))
+        })
+        .collect();
+    leaders.sort_by_key(|(tone, _, _)| *tone);
+    for (tone, hotspot, label) in leaders {
         paint_one(
             canvas_bounds.origin,
             geometry,
-            *hotspot,
-            *label,
-            highlighted == Some(label.id),
+            hotspot,
+            label,
+            leader_color(tone, pal),
             window,
         );
     }
@@ -75,7 +97,7 @@ fn paint_one(
     geometry: Geometry,
     hotspot: Hotspot,
     label: Label,
-    highlight: bool,
+    color: Hsla,
     window: &mut Window,
 ) {
     let Geometry {
@@ -113,19 +135,12 @@ fn paint_one(
         y: mouse_screen.y + px(label.y),
     };
 
-    let width = if highlight { px(2.) } else { px(1.) };
-    let mut path = PathBuilder::stroke(width);
+    let mut path = PathBuilder::stroke(px(LEADER_W));
     path.move_to(hotspot_centre);
     path.line_to(stub);
     path.line_to(anchor);
 
     if let Ok(built) = path.build() {
-        if highlight {
-            window.paint_path(built, rgb(ACCENT));
-        } else {
-            // Muted gray — readable against the dark background without
-            // competing with the highlighted line.
-            window.paint_path(built, hsla(0., 0., 0.55, 0.35));
-        }
+        window.paint_path(built, color);
     }
 }

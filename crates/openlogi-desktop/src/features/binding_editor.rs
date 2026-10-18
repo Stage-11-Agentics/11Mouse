@@ -4,15 +4,16 @@ use std::rc::Rc;
 
 use gpui::{
     App, InteractiveElement, IntoElement, ParentElement, Role, StatefulInteractiveElement as _,
-    Styled, Window, div, prelude::FluentBuilder as _, px, rgb, svg,
+    Styled, Svg, Window, div, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_component::{Icon, IconName, Selectable as _, h_flex, v_flex};
 use openlogi_core::binding::{Action, Category, GestureDirection};
 
 use crate::ui::action::localized_action_label;
 use crate::ui::components::MenuRow;
+use crate::ui::dsm;
 use crate::ui::section::section_label;
-use crate::ui::theme::{ACCENT, Palette, Typography as _};
+use crate::ui::theme::{Palette, StatusMark};
 
 /// Height cap shared by compact inspector and editor lists.
 pub(crate) const EDITOR_LIST_MAX_H: f32 = 360.;
@@ -37,9 +38,6 @@ pub(crate) fn grouped_catalog() -> Vec<(Category, Vec<Action>)> {
     }
     sections
 }
-
-/// Icon for a gesture-mode button's five-direction summary.
-pub(crate) const GESTURE_BUTTON_ICON: &str = "action-icons/move.svg";
 
 /// Icon for one gesture direction: an arrow away from the centre, or the
 /// centre itself for the click. Four come from gpui-component's bundled set
@@ -170,22 +168,10 @@ pub(crate) fn action_rows_matching(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    svg()
-                                        .path(icon_path)
-                                        .size_4()
-                                        .flex_none()
-                                        .text_color(pal.text_muted),
-                                )
+                                .child(row_glyph(icon_path, selected, pal))
                                 .child(div().child(label)),
                         )
-                        .when(selected, |row| {
-                            row.child(
-                                Icon::new(IconName::Check)
-                                    .size_3()
-                                    .text_color(rgb(ACCENT)),
-                            )
-                        })
+                        .when(selected, |row| row.child(selected_mark(pal)))
                         .on_click(move |_event, window, cx| (on_pick)(action.clone(), window, cx))
                 })),
         );
@@ -193,14 +179,38 @@ pub(crate) fn action_rows_matching(
     sections
 }
 
-/// Shared card surface for compact binding panels and menus.
+/// The leading glyph of a picker row. An svg paints with its own colour, so
+/// it follows the row by hand: muted at rest, the inverted ink on a selected
+/// (inverted) row.
+pub(crate) fn row_glyph(path: &'static str, selected: bool, pal: Palette) -> Svg {
+    svg()
+        .path(path)
+        .size_4()
+        .flex_none()
+        .text_color(if selected { pal.inv_fg } else { pal.text_muted })
+}
+
+/// The mark at the trailing edge of a selected picker row: the filled status
+/// square, drawn in the row's inverted ink so it reads on the inversion.
+pub(crate) fn selected_mark(pal: Palette) -> gpui::Div {
+    dsm::status_square(
+        StatusMark::On,
+        Palette {
+            ink: pal.inv_fg,
+            ..pal
+        },
+    )
+}
+
+/// Shared surface for compact binding panels and menus: a square sheet with a
+/// 1 px edge and, where it floats over other content, a flat 2 px drop rule in
+/// place of a shadow. Its rows sit inset so their hover brackets fit inside.
 pub(crate) fn compact_panel(pal: Palette) -> gpui::Div {
     v_flex()
         .bg(pal.panel)
         .border_1()
+        .border_b_2()
         .border_color(pal.border)
-        .rounded(pal.card_radius)
-        .shadow_md()
         .p_1p5()
 }
 
@@ -209,14 +219,9 @@ pub(crate) fn editor_section(label: impl Into<gpui::SharedString>, pal: Palette)
     section_label(label, pal).w_full().px_2().pt_2().pb_0p5()
 }
 
-/// Compact editor title.
+/// Compact editor title: a mono uppercase placard, inset to the rows.
 pub(crate) fn title(text: impl Into<gpui::SharedString>, pal: Palette) -> impl IntoElement {
-    div()
-        .px_2()
-        .pb_1()
-        .text_subheading()
-        .text_color(pal.text_muted)
-        .child(text.into())
+    dsm::mono_label(text, pal).px_2().pt_1().pb_1p5()
 }
 
 /// Hairline separating compact editor regions.

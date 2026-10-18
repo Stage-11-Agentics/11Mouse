@@ -46,6 +46,43 @@ impl MouseControlId {
     }
 }
 
+/// How one control's callout is drawn: its terminus, its leader and its label
+/// all read this one decision, so the three can never disagree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Tone {
+    /// Neither under the pointer, selected, nor pressed: a dim leader.
+    Rest,
+    /// Under the pointer (on its hotspot or its label) or selected: the
+    /// leader in ink and the terminus inverted.
+    Lit,
+    /// Physically pressed on the device right now: the one live thing on the
+    /// diagram, in orange. Wins over [`Self::Lit`].
+    Live,
+}
+
+/// Which controls the diagram is calling out right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CalloutFocus {
+    pub hovered: Option<MouseControlId>,
+    pub selected: Option<MouseControlId>,
+    /// The control the device reports pressed.
+    pub active: Option<MouseControlId>,
+}
+
+impl CalloutFocus {
+    /// The tone `control`'s callout is drawn in.
+    #[must_use]
+    pub(crate) fn tone(self, control: MouseControlId) -> Tone {
+        if self.active == Some(control) {
+            Tone::Live
+        } else if self.hovered == Some(control) || self.selected == Some(control) {
+            Tone::Lit
+        } else {
+            Tone::Rest
+        }
+    }
+}
+
 /// The size of the mouse model canvas. Hotspot coords are relative to this.
 pub const MOUSE_MODEL_SIZE: (f32, f32) = (420., 560.);
 
@@ -162,6 +199,31 @@ mod tests {
                 .iter()
                 .any(|h| { h.id == MouseControlId::Button(ButtonId::GestureButton) }),
             "the gesture button must be a mappable hotspot in the synthetic model"
+        );
+    }
+
+    /// A pressed control is live even while it is hovered or selected; a
+    /// hovered or selected one is lit; every other control rests.
+    #[test]
+    fn a_pressed_control_outranks_hover_and_selection() {
+        let back = MouseControlId::Button(ButtonId::Back);
+        let forward = MouseControlId::Button(ButtonId::Forward);
+        let middle = MouseControlId::Button(ButtonId::MiddleClick);
+        let focus = CalloutFocus {
+            hovered: Some(back),
+            selected: Some(forward),
+            active: Some(back),
+        };
+        assert_eq!(focus.tone(back), Tone::Live);
+        assert_eq!(focus.tone(forward), Tone::Lit);
+        assert_eq!(focus.tone(middle), Tone::Rest);
+        assert_eq!(
+            CalloutFocus {
+                hovered: Some(middle),
+                ..CalloutFocus::default()
+            }
+            .tone(middle),
+            Tone::Lit
         );
     }
 

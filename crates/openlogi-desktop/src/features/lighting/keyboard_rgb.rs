@@ -17,6 +17,7 @@ use openlogi_core::config::Lighting;
 use crate::state::{AppState, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::Toggle;
+use crate::ui::dsm;
 use crate::ui::theme::{self, Palette, Typography as _};
 
 const SWATCH: f32 = 28.;
@@ -131,10 +132,12 @@ impl Render for LightingPanel {
     }
 }
 
-/// One color swatch. Clicking it turns lighting on and sets that color.
+/// One color swatch. Clicking it turns lighting on and sets that color. The
+/// fill is the colour itself, so the chosen swatch is marked by a 2 px ink
+/// edge rather than an inversion; the hovered one takes brackets.
 fn swatch(color: Rgb, current: &Lighting, pal: Palette) -> impl IntoElement {
     let selected = current.enabled && current.color == color;
-    BaseButton::new(("light-swatch", color.packed()))
+    let swatch = BaseButton::new(("light-swatch", color.packed()))
         .role(Role::RadioButton)
         .selected(selected)
         .accessibility_label(format!(
@@ -149,16 +152,11 @@ fn swatch(color: Rgb, current: &Lighting, pal: Palette) -> impl IntoElement {
         })
         .aria_selected(selected)
         .size(px(SWATCH))
-        .rounded(pal.control_radius)
         .border_2()
-        .border_color(if selected {
-            theme::accent()
-        } else {
-            pal.border
-        })
+        .border_color(if selected { pal.ink } else { pal.border })
         .bg(rgb(color.packed()))
         .cursor_pointer()
-        .focus_visible(|style| style.border_color(theme::accent()))
+        .focus_visible(move |style| style.border_color(pal.ink))
         .on_click(move |_event, _window, cx| {
             AppState::apply(cx, |state| {
                 let mut next = state.lighting();
@@ -166,5 +164,6 @@ fn swatch(color: Rgb, current: &Lighting, pal: Palette) -> impl IntoElement {
                 next.color = color;
                 state.commit_lighting(next)
             });
-        })
+        });
+    dsm::bracketed(format!("light-swatch:{:06X}", color.packed()), pal, swatch)
 }

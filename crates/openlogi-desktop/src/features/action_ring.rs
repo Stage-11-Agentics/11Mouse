@@ -1,4 +1,5 @@
-//! Eight-slot Actions Ring editor for the active device.
+//! Eight-slot Actions Ring editor for the active device, drawn as the same
+//! three-by-three keypad the overlay opens under the cursor.
 
 mod action_icons;
 mod editor;
@@ -6,23 +7,28 @@ mod editor;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb, svg,
+    Subscription, Window, div, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Icon, IconName, Selectable as _, button::Button, h_flex, input::InputState, tooltip::Tooltip,
-    v_flex,
+    Icon, IconName, Selectable as _, h_flex, input::InputState, tooltip::Tooltip, v_flex,
 };
 use openlogi_core::binding::{
     ActionRingConfig, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot,
 };
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
+use openlogi_ui::ring_keypad::{
+    CANCEL_GLYPH, CELL, COMPASS_W, GLYPH, GRID, READOUT_H, SHEET_PAD as KEYPAD_PAD, cell_offset,
+    compass, grid_position,
+};
 
 use self::action_icons::action_icon_path;
 use self::editor::action_library;
-use crate::state::{AppState, StateEvent, StateEvents};
+use crate::state::{AppState, StateEvent};
 use crate::ui::action::localized_action_label;
-use crate::ui::theme::{self, Palette, Typography as _};
+use crate::ui::components::{PanelCard, Toggle};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
 
 /// Stateful Actions Ring editor. Ring configuration itself lives in
 /// [`AppState`]; this entity owns selection and editor input state.
@@ -77,32 +83,20 @@ impl Render for ActionRingPanel {
         );
         let view = cx.entity();
 
-        v_flex()
+        let layout_zone = v_flex()
             .w_full()
             .gap_4()
-            .tab_group()
-            .track_focus(&self.focus_handle)
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_subheading()
-                            .child(tr!("action_ring.actions_ring")),
-                    )
-                    .child(
-                        div()
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .child(tr!("action_ring.action_ring_description")),
-                    ),
+                div()
+                    .text_caption()
+                    .text_color(pal.text_muted)
+                    .child(tr!("action_ring.action_ring_description")),
             )
             .child(
                 h_flex()
                     .w_full()
                     .items_start()
-                    .justify_center()
-                    .gap_4()
+                    .gap_6()
                     .child(ring_preview(&layout, self.selected_slot, &view, pal))
                     .child(action_library(
                         self.selected_slot,
@@ -112,51 +106,42 @@ impl Render for ActionRingPanel {
                         &self.library_scroll,
                         pal,
                     )),
-            )
+            );
+        let general_zone = v_flex()
+            .w_full()
+            .child(dsm::sheet_row(
+                tr!("action_ring.actions_ring"),
+                Some(tr!("action_ring.open_at_the_current_cursor_position")),
+                Toggle::new("ring-enabled")
+                    .selected(ring.enabled)
+                    .on_change(|enabled, _, cx| {
+                        AppState::apply(cx, |state| state.commit_action_ring_enabled(*enabled));
+                    }),
+                pal,
+            ))
+            .when(haptics_supported, |rows| {
+                rows.child(dsm::sheet_row(
+                    tr!("action_ring.haptic_feedback"),
+                    Some(tr!("action_ring.action_ring_haptic_description")),
+                    Toggle::new("ring-haptics")
+                        .selected(ring.haptics)
+                        .on_change(|haptics, _, cx| {
+                            AppState::apply(cx, |state| state.commit_action_ring_haptics(*haptics));
+                        }),
+                    pal,
+                ))
+            });
+
+        v_flex()
+            .w_full()
+            .gap_8()
+            .tab_group()
+            .track_focus(&self.focus_handle)
             .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        v_flex()
-                            .child(div().text_body().child(tr!("action_ring.actions_ring")))
-                            .child(
-                                div()
-                                    .text_caption()
-                                    .text_color(pal.text_muted)
-                                    .child(tr!("action_ring.open_at_the_current_cursor_position")),
-                            ),
-                    )
-                    .child(toggle_button(
-                        "ring-enabled",
-                        ring.enabled,
-                        AppState::commit_action_ring_enabled,
-                    )),
+                PanelCard::new(tr!("action_ring.actions_ring"), Icon::empty(), layout_zone)
+                    .index("A"),
             )
-            .when(haptics_supported, |panel| {
-                panel.child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .child(div().text_body().child(tr!("action_ring.haptic_feedback")))
-                                .child(
-                                    div()
-                                        .text_caption()
-                                        .text_color(pal.text_muted)
-                                        .child(tr!("action_ring.action_ring_haptic_description")),
-                                ),
-                        )
-                        .child(toggle_button(
-                            "ring-haptics",
-                            ring.haptics,
-                            AppState::commit_action_ring_haptics,
-                        )),
-                )
-            })
+            .child(PanelCard::new(tr!("app.general"), Icon::empty(), general_zone).index("B"))
     }
 }
 
@@ -206,73 +191,79 @@ fn current_device_supports_haptics(cx: &Context<ActionRingPanel>) -> bool {
     })
 }
 
-fn toggle_button(
-    id: &'static str,
-    enabled: bool,
-    commit: impl Fn(&mut AppState, bool) -> StateEvents + 'static,
-) -> Button {
-    Button::new(id)
-        .compact()
-        .label(if enabled {
-            tr!("common.on")
-        } else {
-            tr!("common.off")
-        })
-        .selected(enabled)
-        .on_click(move |_, _, cx| AppState::apply(cx, |state| commit(state, !enabled)))
-}
-
-const PREVIEW_SIZE: f32 = 320.0;
-const PREVIEW_RADIUS: f32 = 106.0;
-const PREVIEW_SLOT_SIZE: f32 = 50.0;
-
+/// The ring as the overlay draws it: a three-by-three keypad on a ruled sheet,
+/// with the readout row under it naming the selected slot.
 fn ring_preview(
     layout: &ActionRingLayout,
     selected_slot: ActionRingSlot,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
 ) -> impl IntoElement {
-    div()
-        .relative()
+    let (center_left, center_top) = cell_offset(0.0, 0.0);
+    v_flex()
         .flex_none()
-        .size(px(PREVIEW_SIZE))
+        .w(px(GRID + 2.0 * KEYPAD_PAD + 2.0))
+        .border_1()
+        .border_color(pal.border)
+        .bg(pal.page)
         .child(
             div()
-                .absolute()
-                .left(px(24.0))
-                .top(px(24.0))
-                .size(px(PREVIEW_SIZE - 48.0))
-                .rounded_full()
-                .border_1()
-                .border_color(pal.border)
-                .bg(pal.panel),
+                .relative()
+                .flex_none()
+                .m(px(KEYPAD_PAD))
+                .size(px(GRID))
+                .debug_selector(|| "action-ring-keypad".to_string())
+                // The centre is where the cursor lands; the overlay cancels
+                // there. Here it is only drawn, never clicked.
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(center_left))
+                        .top(px(center_top))
+                        .size(px(CELL))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(pal.border)
+                        .child(
+                            svg()
+                                .path(RING_CANCEL_ICON)
+                                .size(px(CANCEL_GLYPH))
+                                .flex_none()
+                                .text_color(pal.text_muted),
+                        ),
+                )
+                .children(ActionRingSlot::ALL.into_iter().map(|slot| {
+                    slot_cell(
+                        slot,
+                        layout.slots.get(&slot),
+                        selected_slot == slot,
+                        view,
+                        pal,
+                    )
+                })),
         )
-        .child(
-            div()
-                .absolute()
-                .left(px(PREVIEW_SIZE / 2.0 - 24.0))
-                .top(px(PREVIEW_SIZE / 2.0 - 24.0))
-                .size(px(48.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(pal.muted)
-                .text_color(pal.text_muted)
-                .child(svg().path(RING_CANCEL_ICON).size(px(20.0)).flex_none()),
-        )
-        .children(ActionRingSlot::ALL.into_iter().map(|slot| {
-            slot_button(
-                slot,
-                layout.slots.get(&slot),
-                selected_slot == slot,
-                view,
-                pal,
-            )
-        }))
+        .child(dsm::rule(pal))
+        .child(keypad_readout(
+            selected_slot,
+            layout.slots.get(&selected_slot),
+            pal,
+        ))
 }
 
-fn slot_button(
+/// The label a slot shows: its action, or the empty-slot word.
+fn slot_label(entry: Option<&ActionRingEntry>) -> SharedString {
+    entry.map_or_else(
+        || tr!("action_ring.empty_slot"),
+        |entry| localized_action_label(entry.action()),
+    )
+}
+
+/// One keypad cell. A populated cell is a chip with the action's glyph; an
+/// empty one keeps its outline with a `+`, so the keypad never changes shape.
+/// The selected cell inverts; the hovered one takes brackets.
+fn slot_cell(
     slot: ActionRingSlot,
     entry: Option<&ActionRingEntry>,
     selected: bool,
@@ -280,79 +271,107 @@ fn slot_button(
     pal: Palette,
 ) -> impl IntoElement {
     let index = slot.index();
-    let (left, top) = slot.placement(PREVIEW_SIZE, PREVIEW_RADIUS, PREVIEW_SLOT_SIZE);
-    let label = entry.map_or_else(
-        || tr!("action_ring.empty_slot").to_string(),
-        |entry| localized_action_label(entry.action()).to_string(),
-    );
+    let (column, row) = grid_position(slot);
+    let (left, top) = cell_offset(column, row);
+    let label = slot_label(entry);
     let icon_path = entry.map(|entry| {
         entry.custom_icon().map_or_else(
             || action_icon_path(entry.action()),
             ActionRingIcon::asset_path,
         )
     });
-    let accessible_label = label.clone();
+    let (fill, edge, ink) = match (selected, icon_path.is_some()) {
+        (true, _) => (pal.inv_bg, pal.inv_bg, pal.inv_fg),
+        (false, true) => (pal.control, pal.control, pal.text_primary),
+        (false, false) => (pal.page, pal.border, pal.text_muted),
+    };
+    let tooltip_label = label.clone();
     let selected_view = view.clone();
 
-    BaseButton::new(("action-ring-slot", index))
+    let cell = BaseButton::new(("action-ring-slot", index))
+        .debug_selector(move || format!("action-ring-slot-{index}"))
         .selected(selected)
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .size(px(PREVIEW_SLOT_SIZE))
+        .aria_selected(selected)
+        .accessibility_label(label)
+        .size(px(CELL))
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
-        .border_2()
-        .border_color(if selected {
-            rgb(theme::ACCENT).into()
-        } else {
-            pal.border
-        })
-        .bg(if selected {
-            pal.control
-        } else {
-            pal.control
-        })
-        .text_color(if selected {
-            pal.text_primary
-        } else {
-            pal.text_muted
-        })
+        .border_1()
+        .border_color(edge)
+        .bg(fill)
         .cursor_pointer()
-        .accessibility_label(accessible_label)
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .when_some(icon_path, |button, path| {
-            button.child(svg().path(path).size(px(20.0)).text_color(if selected {
-                pal.text_primary
-            } else {
-                pal.text_muted
-            }))
+        .tooltip(move |window, cx| Tooltip::new(tooltip_label.clone()).build(window, cx))
+        .child(match icon_path {
+            Some(path) => svg()
+                .path(path)
+                .size(px(GLYPH))
+                .flex_none()
+                .text_color(ink)
+                .into_any_element(),
+            // The `+` of an empty cell, the cancel mark's size.
+            None => Icon::new(IconName::Plus)
+                .size_4()
+                .text_color(ink)
+                .into_any_element(),
         })
-        .when(icon_path.is_none(), |button| {
-            button.child(Icon::new(IconName::Plus).size_4())
-        })
-        .hover(move |button| {
-            button.bg(if selected {
-                pal.control_hover
-            } else {
-                pal.control_hover
-            })
-        })
-        .focus_visible(move |button| {
-            button
-                .border_color(rgb(theme::ACCENT))
-                .bg(if selected {
-                    pal.control_hover
-                } else {
-                    pal.control_hover
-                })
-        })
+        .focus_visible(move |cell| cell.border_color(pal.ink))
         .on_click(move |_, _, cx| {
             selected_view.update(cx, |panel, cx| {
                 panel.selected_slot = slot;
                 cx.notify();
             });
-        })
+        });
+    dsm::bracketed(format!("action-ring-slot:{index}"), pal, cell)
+        .absolute()
+        .left(px(left))
+        .top(px(top))
 }
+
+/// The ruled row under the keypad: a status square and the selected slot's
+/// action on the left, its compass position on the right. Both boxes are
+/// fixed, so a new selection only swaps the text in place.
+fn keypad_readout(
+    slot: ActionRingSlot,
+    entry: Option<&ActionRingEntry>,
+    pal: Palette,
+) -> impl IntoElement {
+    let (mark, label_color) = if entry.is_some() {
+        (StatusMark::On, pal.text_primary)
+    } else {
+        (StatusMark::Off, pal.text_muted)
+    };
+    h_flex()
+        .h(px(READOUT_H))
+        .px(px(KEYPAD_PAD))
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .text_placard()
+        .debug_selector(|| "action-ring-readout".to_string())
+        .child(
+            h_flex()
+                .min_w_0()
+                .items_center()
+                .gap(px(7.0))
+                .child(dsm::status_square(mark, pal))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(label_color)
+                        .child(SharedString::from(slot_label(entry).to_uppercase())),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(COMPASS_W))
+                .text_right()
+                .text_color(pal.text_muted)
+                .child(compass(slot)),
+        )
+}
+
+#[cfg(test)]
+mod tests;

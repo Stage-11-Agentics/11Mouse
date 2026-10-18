@@ -272,12 +272,11 @@ impl Render for CameraPreview {
             .h(px(PREVIEW_H))
             .items_center()
             .justify_center()
-            .rounded_md()
             .border_1()
             .border_color(pal.border)
             .bg(pal.panel)
             .when_some(image, |surface, image| {
-                surface.child(img(image).w(px(PREVIEW_W)).h(px(PREVIEW_H)).rounded_md())
+                surface.child(img(image).w(px(PREVIEW_W)).h(px(PREVIEW_H)))
             })
             .when(show_placeholder && !capture_supported, |surface| {
                 surface.child(note(tr!("camera.camera_preview_platform_unavailable"), pal))
@@ -307,19 +306,24 @@ impl Render for CameraPreview {
             .when(
                 show_placeholder && capture_supported && !granted && authorization_undetermined,
                 |surface| {
-                    surface.child(
+                    surface.child(crate::ui::dsm::bracketed(
+                        "camera-request-access",
+                        pal,
                         BaseButton::new("camera-request-access")
                             .accessibility_label(tr!("camera.click_to_enable_camera_access"))
+                            .px_2()
+                            .py_1()
+                            .border_1()
+                            .border_color(gpui::transparent_black())
                             .text_body()
                             .text_color(pal.text_muted)
                             .cursor_pointer()
-                            .hover(|s| s.text_color(pal.text_primary))
-                            .focus_visible(|s| s.text_color(pal.text_primary))
+                            .focus_visible(move |s| s.border_color(pal.ink))
                             .child(tr!("camera.click_to_enable_camera_access"))
                             .on_click(|_, _, cx| {
                                 crate::features::camera::request_camera_access(cx);
                             }),
-                    )
+                    ))
                 },
             )
             .when(

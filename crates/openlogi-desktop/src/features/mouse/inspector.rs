@@ -5,12 +5,12 @@ use std::rc::Rc;
 
 use gpui::{
     Context, Entity, InteractiveElement, IntoElement, ParentElement, Role,
-    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px, rgb, svg,
+    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Disableable as _, Icon, IconName, Selectable as _, Sizable as _, button::Button, h_flex,
-    input::InputState, scroll::ScrollableElement as _, v_flex,
+    Disableable as _, Selectable as _, button::Button, h_flex, input::InputState,
+    scroll::ScrollableElement as _, v_flex,
 };
 use openlogi_core::binding::{Action, ButtonId, GestureDirection, default_binding};
 
@@ -18,13 +18,13 @@ use super::hotspots::MouseControlId;
 use super::thumbwheel::ThumbwheelPreset;
 use super::view::MouseModelView;
 use crate::features::binding_editor::{
-    GESTURE_BUTTON_ICON, PickFn, action_icon_path, action_rows_matching, editor_section,
-    gesture_direction_icon,
+    PickFn, action_rows_matching, editor_section, gesture_direction_icon, row_glyph, selected_mark,
 };
 use crate::state::AppState;
 use crate::ui::action::localized_action_label;
 use crate::ui::components::{MenuRow, control_button, control_input};
-use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, Typography as _};
 
 pub(super) const INSPECTOR_W: f32 = 328.;
 
@@ -178,10 +178,9 @@ fn button_inspector(
         .child(current_action_card(&action, picker, pal))
         .when(overridden, |panel| {
             let observer = picker.view.clone();
-            panel.child(
+            panel.child(row_action(
+                "inspector-use-default",
                 control_button("inspector-use-default")
-                    .w_full()
-                    .icon(IconName::Undo)
                     .label(tr!("profiles.use_the_default_profile"))
                     .on_click(move |_, _, cx| {
                         AppState::apply(cx, |state| state.clear_app_binding(button));
@@ -190,30 +189,33 @@ fn button_inspector(
                             cx.notify();
                         });
                     }),
-            )
+                pal,
+            ))
         })
         .when(can_enable_gestures(button, data.editing_app), |panel| {
             let observer = picker.view.clone();
             let unavailable = button == ButtonId::DpiToggle && !data.dpi_gestures;
+            let use_gestures = control_button("inspector-use-gestures")
+                .label(tr!("actions.use_gestures"))
+                .disabled(unavailable)
+                .on_click(move |_, _, cx| {
+                    AppState::apply(cx, |state| state.commit_gesture_mode(button, true));
+                    observer.update(cx, |view, cx| {
+                        view.set_gesture_selected_dir(Some(GestureDirection::Click));
+                        cx.notify();
+                    });
+                });
             panel
-                .child(
-                    control_button("inspector-use-gestures")
-                        .w_full()
-                        .icon(Icon::empty().path(GESTURE_BUTTON_ICON))
-                        .label(tr!("actions.use_gestures"))
-                        .disabled(unavailable)
-                        .on_click(move |_, _, cx| {
-                            AppState::apply(cx, |state| state.commit_gesture_mode(button, true));
-                            observer.update(cx, |view, cx| {
-                                view.set_gesture_selected_dir(Some(GestureDirection::Click));
-                                cx.notify();
-                            });
-                        }),
-                )
+                // A disabled button cannot be clicked, so it takes no brackets.
+                .child(if unavailable {
+                    div().w_full().child(use_gestures.w_full())
+                } else {
+                    row_action("inspector-use-gestures", use_gestures, pal)
+                })
                 .when(unavailable, |panel| {
                     panel.child(
                         div()
-                            .text_body()
+                            .text_caption()
                             .text_color(pal.text_muted)
                             .child(tr!("actions.dpi_gestures_unavailable")),
                     )
@@ -259,10 +261,9 @@ fn inherited_gesture_inspector(
             "actions.app_profile_action_replaces_gestures",
             app => app.to_string()
         )))
-        .child(
-            Button::new("inspector-edit-default-gestures")
-                .small()
-                .w_full()
+        .child(row_action(
+            "inspector-edit-default-gestures",
+            control_button("inspector-edit-default-gestures")
                 .label(tr!("actions.edit_default_gestures"))
                 .on_click(move |_, _, cx| {
                     AppState::apply(cx, |state| state.set_editing_app(None));
@@ -271,7 +272,8 @@ fn inherited_gesture_inspector(
                         cx.notify();
                     });
                 }),
-        )
+            pal,
+        ))
         .when(picker.open, |panel| {
             panel.child(action_library(
                 "inspector-gesture-override",
@@ -321,9 +323,9 @@ fn gesture_inspector(
             pal,
         ))
         .child(current_action_card(&current, picker, pal))
-        .child(
+        .child(row_action(
+            "inspector-single-action",
             control_button("inspector-single-action")
-                .w_full()
                 .label(tr!("actions.use_a_single_action"))
                 .on_click(move |_, _, cx| {
                     AppState::apply(cx, |state| state.commit_gesture_mode(button, false));
@@ -332,7 +334,8 @@ fn gesture_inspector(
                         cx.notify();
                     });
                 }),
-        )
+            pal,
+        ))
         .when(picker.open, |panel| {
             panel.child(action_library(
                 "inspector-gesture-action",
@@ -373,7 +376,8 @@ fn gesture_directions(
                                 // `.size_4()` is not decoration: a bare `Icon`
                                 // falls through to the current font size, which
                                 // would leave these a step under the 16px leading
-                                // column the action rows below use.
+                                // column the action rows below use. It takes the
+                                // row's ink, so it follows the inversion.
                                 .child(gesture_direction_icon(direction).size_4())
                                 .child(
                                     v_flex()
@@ -387,18 +391,16 @@ fn gesture_directions(
                                             div()
                                                 .truncate()
                                                 .text_caption()
-                                                .text_color(pal.text_muted)
+                                                .text_color(if selected {
+                                                    pal.inv_fg
+                                                } else {
+                                                    pal.text_muted
+                                                })
                                                 .child(localized_action_label(&action)),
                                         ),
                                 ),
                         )
-                        .when(selected, |row| {
-                            row.child(
-                                Icon::new(IconName::Check)
-                                    .size_3()
-                                    .text_color(rgb(ACCENT)),
-                            )
-                        })
+                        .when(selected, |row| row.child(selected_mark(pal)))
                         .on_click(move |_, _, cx| {
                             view.update(cx, |view, cx| {
                                 view.set_gesture_selected_dir(Some(direction));
@@ -445,7 +447,6 @@ fn thumbwheel_inspector(
         || tr!("common.custom"),
         |preset| tr!(preset.translation_key()),
     );
-    let current_icon = current.map_or("action-icons/chevrons-right.svg", ThumbwheelPreset::icon);
     let observer = picker.view.clone();
 
     v_flex()
@@ -458,7 +459,6 @@ fn thumbwheel_inspector(
         .child(selection_card(
             "inspector-current-thumbwheel-preset",
             tr!("common.preset"),
-            current_icon,
             current_label,
             picker,
             pal,
@@ -479,21 +479,10 @@ fn thumbwheel_inspector(
                                     h_flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(
-                                            svg()
-                                                .path(preset.icon())
-                                                .size_4()
-                                                .text_color(pal.text_muted),
-                                        )
+                                        .child(row_glyph(preset.icon(), selected, pal))
                                         .child(div().child(tr!(preset.translation_key()))),
                                 )
-                                .when(selected, |row| {
-                                    row.child(
-                                        Icon::new(IconName::Check)
-                                            .size_3()
-                                            .text_color(rgb(ACCENT)),
-                                    )
-                                })
+                                .when(selected, |row| row.child(selected_mark(pal)))
                                 .on_click(move |_, _, cx| {
                                     AppState::apply(cx, |state| {
                                         state.commit_thumbwheel_preset(preset)
@@ -509,11 +498,9 @@ fn thumbwheel_inspector(
         })
         .when(is_overridden, |panel| {
             let observer = picker.view.clone();
-            panel.child(
-                Button::new("inspector-thumbwheel-use-default")
-                    .small()
-                    .w_full()
-                    .icon(IconName::Undo)
+            panel.child(row_action(
+                "inspector-thumbwheel-use-default",
+                control_button("inspector-thumbwheel-use-default")
                     .label(tr!("profiles.use_the_default_profile"))
                     .on_click(move |_, _, cx| {
                         AppState::apply(cx, AppState::clear_app_thumbwheel);
@@ -522,10 +509,13 @@ fn thumbwheel_inspector(
                             cx.notify();
                         });
                     }),
-            )
+                pal,
+            ))
         })
 }
 
+/// The inspector's heading: the control's name, and under it its state
+/// (default, customised, inherited, overridden) as a mono label.
 fn inspector_heading(
     title: gpui::SharedString,
     status: Option<gpui::SharedString>,
@@ -533,13 +523,19 @@ fn inspector_heading(
 ) -> impl IntoElement {
     v_flex()
         .gap_1()
-        .child(div().text_heading().child(title))
-        .children(status.map(|status| {
+        .child(
             div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(status)
-        }))
+                .text_heading()
+                .text_color(pal.text_primary)
+                .child(title),
+        )
+        .children(status.map(|status| dsm::mono_label(status, pal)))
+}
+
+/// A full-width button that is its row's one action: the house control,
+/// bracketed under the pointer.
+fn row_action(group: &'static str, button: Button, pal: Palette) -> gpui::Div {
+    dsm::bracketed(group, pal, button.w_full()).w_full()
 }
 
 fn current_action_card(
@@ -550,7 +546,6 @@ fn current_action_card(
     selection_card(
         "inspector-current-action",
         tr!("actions.current_action"),
-        action_icon_path(action),
         localized_action_label(action),
         picker,
         pal,
@@ -561,17 +556,18 @@ fn gesture_summary_card(picker: ActionPickerContext<'_>, pal: Palette) -> impl I
     selection_card(
         "inspector-current-gesture-summary",
         tr!("actions.current_action"),
-        GESTURE_BUTTON_ICON,
         tr!("actions.five_directions"),
         picker,
         pal,
     )
 }
 
+/// The edged row that names the current choice and opens the picker under
+/// it: a mono caption over the value in the grotesk, and the chevron that
+/// says which way the picker goes. No fill; brackets under the pointer.
 fn selection_card(
     id: &'static str,
     caption: gpui::SharedString,
-    icon: &'static str,
     value: gpui::SharedString,
     picker: ActionPickerContext<'_>,
     pal: Palette,
@@ -580,45 +576,33 @@ fn selection_card(
     let search = picker.search.clone();
     let opening = !picker.open;
     let accessible_label = value.clone();
-    BaseButton::new(id)
+    let card = BaseButton::new(id)
         .accessibility_label(accessible_label)
         .aria_expanded(picker.open)
+        .w_full()
         .flex()
         .flex_col()
         .items_stretch()
-        .gap_2()
-        .rounded(pal.control_radius)
+        .gap_1()
         .border_1()
         .border_color(pal.border)
-        .bg(pal.control)
-        .p_3()
+        .px_3()
+        .py_2p5()
         .cursor_pointer()
-        .hover(move |card| card.bg(pal.control_hover))
-        .focus_visible(move |card| card.bg(pal.control_hover).border_color(rgb(ACCENT)))
-        .child(
-            div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(caption),
-        )
+        .focus_visible(move |card| card.border_color(pal.ink))
+        .child(dsm::mono_label(caption, pal))
         .child(
             h_flex()
                 .items_center()
                 .justify_between()
                 .gap_3()
                 .child(
-                    h_flex()
+                    div()
                         .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            svg()
-                                .path(icon)
-                                .size_4()
-                                .flex_none()
-                                .text_color(pal.text_muted),
-                        )
-                        .child(div().min_w_0().truncate().text_body().child(value)),
+                        .truncate()
+                        .text_body()
+                        .text_color(pal.text_primary)
+                        .child(value),
                 )
                 .child(
                     svg()
@@ -640,7 +624,8 @@ fn selection_card(
                 view.toggle_action_picker();
                 cx.notify();
             });
-        })
+        });
+    dsm::bracketed(id, pal, card).w_full()
 }
 
 fn action_library(

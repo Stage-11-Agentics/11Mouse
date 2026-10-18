@@ -37,7 +37,7 @@ mod tests {
     fn accent_is_international_orange() {
         let a = accent().to_rgb();
         assert!((a.r - 1.0).abs() < 0.002, "r {}", a.r);
-        assert!((a.g - 0x4F as f32 / 255.).abs() < 0.002, "g {}", a.g);
-        assert!((a.b - 0x1F as f32 / 255.).abs() < 0.002, "b {}", a.b);
+        assert!((a.g - f32::from(0x4F_u8) / 255.).abs() < 0.002, "g {}", a.g);
+        assert!((a.b - f32::from(0x1F_u8) / 255.).abs() < 0.002, "b {}", a.b);
     }
 }

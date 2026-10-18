@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable, Hsla,
     InteractiveElement, IntoElement, ParentElement, Render, RenderOnce,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, hsla, img,
-    prelude::FluentBuilder as _, px, rgb,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, img,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
@@ -19,14 +19,16 @@ use super::geometry::{
     LabelDistribution, asset_dimensions_for_png, asset_has_button_labels, asset_hotspots_for_png,
     default_labels, labels_from_hotspots,
 };
-use super::hotspots::{Hotspot, MOUSE_MODEL_SIZE, MouseControlId, default_hotspots};
+use super::hotspots::{
+    CalloutFocus, Hotspot, MOUSE_MODEL_SIZE, MouseControlId, Tone, default_hotspots,
+};
 use super::inspector::{BindingInspectorData, binding_inspector};
 use super::leader_lines::{Geometry as LeaderGeometry, Label, paint as paint_leader_lines};
 use crate::app::{glow_canvas, keyboard_glow};
 use crate::features::profiles::{friendly_app_name, profile_canvas_status};
 use crate::services::assets::{GlowGeometry, ResolvedAsset};
 use crate::state::{AppState, DeviceKey, DeviceRecord, StateEvent};
-use crate::ui::theme::{self, ACCENT};
+use crate::ui::theme::{self, Palette};
 
 const SIDE_GAP: f32 = 24.;
 const LABEL_W: f32 = 156.;
@@ -35,7 +37,9 @@ const TWO_SIDED_LABEL_MIN_W: f32 = 700.;
 
 const CARD_EDGE_INSET: f32 = SIDE_GAP;
 
-const HOTSPOT_DOT: f32 = 12.;
+/// Edge of a callout's square terminus on its control. The hotspot around it
+/// keeps its full size as the click target; only this mark is drawn.
+const TERMINUS: f32 = 8.;
 /// Vertical space occupied by the device bar, profile context, and canvas
 /// padding. Normal operation no longer reserves a footer.
 const MODEL_VERTICAL_RESERVE: f32 = 154.;
@@ -267,28 +271,25 @@ impl Render for MouseModelView {
         } = model_layout(asset, viewport_w, viewport_h, thumbwheel);
         let canvas_h = mouse_h;
 
-        let highlight = self.hovered.or(active).or(self.selected);
+        let focus = CalloutFocus {
+            hovered: self.hovered,
+            selected: self.selected,
+            active,
+        };
         let view = cx.entity();
-        let hovered = self.hovered;
+        let pal = theme::palette(cx);
         let profile_status = profile_canvas_status(cx);
 
         let hotspots_outer = hotspots.clone();
         let labels_outer = labels.clone();
-        let leader_canvas = leader_canvas(hotspots, labels, highlight, mouse_left, mouse_w);
+        let leader_canvas = leader_canvas(hotspots, labels, focus, mouse_left, mouse_w, pal);
         let breathing_art = breathing_art(asset, mouse_left, mouse_w, mouse_h, glow);
         let model = ModelRect {
             left: mouse_left,
             width: mouse_w,
             height: mouse_h,
         };
-        let hotspots_layer = hotspots_layer(
-            &hotspots_outer,
-            model,
-            hovered,
-            active,
-            self.selected,
-            &view,
-        );
+        let hotspots_layer = hotspots_layer(&hotspots_outer, model, focus, &view);
         let canvas = div()
             .relative()
             .w(px(canvas_w))
@@ -301,7 +302,7 @@ impl Render for MouseModelView {
                     idx,
                     *label,
                     binding,
-                    hovered == Some(label.id) || active == Some(label.id),
+                    focus.tone(label.id),
                     model,
                     self.selected == Some(label.id),
                     &view,
@@ -461,14 +462,15 @@ fn scaled_model(
 fn leader_canvas(
     hotspots: Vec<Hotspot>,
     labels: Vec<Label>,
-    highlight: Option<MouseControlId>,
+    focus: CalloutFocus,
     mouse_left: f32,
     mouse_w: f32,
+    pal: Palette,
 ) -> impl IntoElement {
     canvas(
-        move |_bounds, _, _| (hotspots, labels, highlight),
+        move |_bounds, _, _| (hotspots, labels),
         move |bounds, payload, window, _app| {
-            let (hotspots, labels, highlight) = payload;
+            let (hotspots, labels) = payload;
             paint_leader_lines(
                 bounds,
                 LeaderGeometry {
@@ -478,7 +480,8 @@ fn leader_canvas(
                 },
                 &hotspots,
                 &labels,
-                highlight,
+                focus,
+                pal,
                 window,
             );
         },
@@ -530,9 +533,7 @@ struct ModelRect {
 fn hotspots_layer(
     hotspots: &[Hotspot],
     model: ModelRect,
-    hovered: Option<MouseControlId>,
-    active: Option<MouseControlId>,
-    selected: Option<MouseControlId>,
+    focus: CalloutFocus,
     view: &Entity<MouseModelView>,
 ) -> impl IntoElement {
     div()
@@ -545,19 +546,16 @@ fn hotspots_layer(
             hotspot_control(
                 idx,
                 *hotspot,
-                hovered,
-                active,
-                selected == Some(hotspot.id),
+                focus.tone(hotspot.id),
+                focus.selected == Some(hotspot.id),
                 view,
             )
         }))
 }
 
-/// Shape-based silhouette used when no asset is cached for the device.
-///
-/// Its `rounded_*` values are illustration proportions — the body shell and the
-/// two drawn side buttons — not UI chrome, so they stay fixed rather than
-/// tracking the `Palette` radius tokens the way real cards and controls do.
+/// Shape-based silhouette used when no asset is cached for the device: a
+/// square line drawing of the body, the wheel, its centre line and the two
+/// side buttons, the way a datasheet draws a part it has no photo of.
 #[derive(IntoElement)]
 struct Silhouette {
     w: f32,
@@ -568,25 +566,26 @@ impl RenderOnce for Silhouette {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { w, h } = self;
         let pal = theme::palette(cx);
+        let part = |left: f32, top: f32, width: f32, height: f32| {
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .h(px(height))
+                .border_1()
+                .border_color(pal.text_dim)
+                .bg(pal.control)
+        };
         div()
             .absolute()
             .inset_0()
             .w(px(w))
             .h(px(h))
-            .rounded_3xl()
             .border_1()
             .border_color(pal.text_muted)
             .bg(pal.muted)
-            .child(
-                div()
-                    .absolute()
-                    .left(px(w / 2. - 14.))
-                    .top(px(90.))
-                    .w(px(28.))
-                    .h(px(110.))
-                    .rounded_md()
-                    .bg(hsla(0., 0., 0.25, 1.0)),
-            )
+            .child(part(w / 2. - 14., 90., 28., 110.))
             .child(
                 div()
                     .absolute()
@@ -596,24 +595,14 @@ impl RenderOnce for Silhouette {
                     .h(px(240.))
                     .bg(pal.border),
             )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(8.))
-                    .top(px(210.))
-                    .w(px(34.))
-                    .h(px(150.))
-                    .rounded_md()
-                    .bg(hsla(0., 0., 0.25, 1.0)),
-            )
+            .child(part(8., 210., 34., 150.))
     }
 }
 
 fn hotspot_control(
     idx: usize,
     hotspot: Hotspot,
-    hovered: Option<MouseControlId>,
-    active: Option<MouseControlId>,
+    tone: Tone,
     selected: bool,
     view: &Entity<MouseModelView>,
 ) -> gpui::Div {
@@ -621,7 +610,7 @@ fn hotspot_control(
     let trigger = HotspotTrigger {
         id: ("hotspot-trigger", idx).into(),
         hotspot,
-        hovered: hovered == Some(hotspot.id) || active == Some(hotspot.id),
+        tone,
         view,
         selected,
     };
@@ -638,14 +627,26 @@ fn hotspot_control(
 struct HotspotTrigger {
     id: ElementId,
     hotspot: Hotspot,
-    hovered: bool,
+    tone: Tone,
     view: Entity<MouseModelView>,
     selected: bool,
 }
 
+/// Fill and edge of a callout terminus. At rest it is an ink square with a
+/// 1 px halo in the sheet colour, so it reads over any product photo; lit, it
+/// inverts; live, it is the diagram's one orange mark.
+fn terminus_colors(tone: Tone, pal: Palette) -> (Hsla, Hsla) {
+    match tone {
+        Tone::Rest => (pal.ink, pal.page),
+        Tone::Lit => (pal.inv_fg, pal.inv_bg),
+        Tone::Live => (theme::accent(), pal.page),
+    }
+}
+
 impl RenderOnce for HotspotTrigger {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let highlighted = self.hovered || self.selected;
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let pal = theme::palette(cx);
+        let (fill, edge) = terminus_colors(self.tone, pal);
         let selected = self.selected;
         let view = self.view;
         let click_view = view.clone();
@@ -666,27 +667,13 @@ impl RenderOnce for HotspotTrigger {
             .h(px(hotspot.h))
             .child(
                 div()
-                    .w(px(HOTSPOT_DOT))
-                    .h(px(HOTSPOT_DOT))
-                    .rounded_full()
+                    .flex_none()
+                    .size(px(TERMINUS))
                     .border_1()
-                    .border_color(if highlighted {
-                        gpui::Hsla::from(rgb(ACCENT))
-                    } else {
-                        hsla(0., 0., 0.95, 0.85)
-                    })
-                    .bg(if highlighted {
-                        gpui::Hsla::from(rgb(ACCENT))
-                    } else {
-                        hsla(0., 0., 0.18, 0.85)
-                    }),
+                    .border_color(edge)
+                    .bg(fill),
             )
-            .focus_visible(|style| {
-                style
-                    .rounded_full()
-                    .border_2()
-                    .border_color(rgb(ACCENT))
-            })
+            .focus_visible(move |style| style.border_1().border_color(pal.ink))
             .on_click(move |_event, _window, cx| {
                 click_view.update(cx, |this, cx| {
                     this.select(btn);

@@ -1,24 +1,31 @@
 //! Categorized action, shortcut, path, and icon editor for one ring slot.
 
 use gpui::{
-    Entity, InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle,
-    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px, rgb, svg,
+    App, ClickEvent, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    prelude::FluentBuilder as _, px, svg,
 };
+use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Icon, IconName, Selectable as _, button::Button, h_flex, input::InputState,
-    scroll::ScrollableElement as _, v_flex,
+    Selectable as _, h_flex, input::InputState, scroll::ScrollableElement as _, tooltip::Tooltip,
+    v_flex,
 };
 use openlogi_core::binding::{
     Action, ActionRingEntry, ActionRingIcon, ActionRingSlot, ApplicationTarget, Category, KeyCombo,
     RingAction,
 };
+use openlogi_ui::ring_keypad::compass;
 
 use super::action_icons::action_icon_path;
-use crate::features::binding_editor::editor_section;
+use crate::features::binding_editor::{editor_section, row_glyph, selected_mark};
 use crate::state::AppState;
 use crate::ui::action::localized_action_label;
-use crate::ui::components::{MenuRow, control_input};
-use crate::ui::theme::{self, Palette, Typography as _};
+use crate::ui::components::{MenuRow, control_button, control_input};
+use crate::ui::dsm;
+use crate::ui::theme::{Palette, Typography as _};
+
+/// Edge of one square cell in the icon picker.
+const ICON_CELL: f32 = 32.0;
 
 pub(super) fn action_library(
     slot: ActionRingSlot,
@@ -39,7 +46,6 @@ pub(super) fn action_library(
         .max_w(px(320.0))
         .h(px(420.0))
         .overflow_hidden()
-        .rounded(pal.card_radius)
         .border_1()
         .border_color(pal.border)
         .bg(pal.panel)
@@ -54,22 +60,26 @@ pub(super) fn action_library(
                     h_flex()
                         .items_center()
                         .justify_between()
-                        .child(
-                            div()
-                                .text_subheading()
-                                .child(tr!("action_ring.actions_ring")),
-                        )
-                        .child(
-                            Button::new("ring-clear-slot")
-                                .compact()
+                        .gap_2()
+                        // The slot being edited, by its keypad position.
+                        .child(dsm::mono_label(
+                            format!("{} {}", tr!("device.slot"), compass(slot)),
+                            pal,
+                        ))
+                        .child(dsm::bracketed(
+                            "ring-clear-slot",
+                            pal,
+                            control_button("ring-clear-slot")
                                 .label(tr!("action_ring.clear_slot"))
                                 .on_click(move |_, _, cx| commit_slot(slot, None, cx)),
-                        ),
+                        )),
                 )
                 .child(
                     div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
+                        .min_w_0()
+                        .truncate()
+                        .text_body()
+                        .text_color(pal.text_primary)
                         .child(current_label),
                 ),
         )
@@ -109,51 +119,95 @@ fn icon_editor(
     current: Option<ActionRingIcon>,
     pal: Palette,
 ) -> impl IntoElement {
-    let default_path = action_icon_path(action);
-    let default = icon_button(
-        "ring-default-icon",
-        default_path,
-        tr!("action_ring.use_action_icon"),
-        current.is_none(),
+    let default = icon_cell(
+        IconCell {
+            id: "ring-default-icon".into(),
+            group: "ring-icon:default".into(),
+            path: action_icon_path(action),
+            label: tr!("action_ring.use_action_icon"),
+            selected: current.is_none(),
+        },
+        move |_, _, cx| commit_icon(slot, None, cx),
         pal,
-    )
-    .on_click(move |_, _, cx| commit_icon(slot, None, cx));
+    );
 
     v_flex()
         .gap_1()
         .child(editor_section(tr!("action_ring.icon"), pal))
         .child(
-            h_flex().flex_wrap().gap_1().child(default).children(
+            // Gaps wide enough for a hovered cell's brackets to clear its
+            // neighbours, and a pad so the edge cells' brackets stay inside.
+            h_flex().flex_wrap().gap_2().p_1().child(default).children(
                 ActionRingIcon::ALL
                     .into_iter()
                     .enumerate()
                     .map(move |(index, icon)| {
-                        icon_button(
-                            ("ring-custom-icon", index),
-                            icon.asset_path(),
-                            rust_i18n::t!(icon.translation_key()),
-                            current == Some(icon),
+                        icon_cell(
+                            IconCell {
+                                id: ("ring-custom-icon", index).into(),
+                                group: format!("ring-icon:{index}").into(),
+                                path: icon.asset_path(),
+                                label: tr!(icon.translation_key()),
+                                selected: current == Some(icon),
+                            },
+                            move |_, _, cx| commit_icon(slot, Some(icon), cx),
                             pal,
                         )
-                        .on_click(move |_, _, cx| commit_icon(slot, Some(icon), cx))
                     }),
             ),
         )
 }
 
-fn icon_button(
-    id: impl Into<gpui::ElementId>,
+/// What one icon-picker cell shows.
+struct IconCell {
+    id: ElementId,
+    /// Unique per cell: the bracket hover group.
+    group: SharedString,
     path: &'static str,
-    label: impl Into<gpui::SharedString>,
+    label: SharedString,
     selected: bool,
+}
+
+/// A square icon-picker cell: the glyph on a chip, inverted when it is the
+/// slot's icon, bracketed under the pointer.
+fn icon_cell(
+    cell: IconCell,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     pal: Palette,
-) -> Button {
-    Button::new(id)
-        .size(px(32.0))
-        .rounded(px(16.0))
-        .selected(selected)
-        .icon(Icon::empty().path(path).text_color(pal.text_muted))
-        .tooltip(label)
+) -> impl IntoElement {
+    let IconCell {
+        id,
+        group,
+        path,
+        label,
+        selected,
+    } = cell;
+    let (fill, ink) = if selected {
+        (pal.inv_bg, pal.inv_fg)
+    } else {
+        (pal.control, pal.text_primary)
+    };
+    let tooltip_label = label.clone();
+    dsm::bracketed(
+        group,
+        pal,
+        BaseButton::new(id)
+            .selected(selected)
+            .aria_selected(selected)
+            .accessibility_label(label)
+            .size(px(ICON_CELL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(fill)
+            .bg(fill)
+            .cursor_pointer()
+            .tooltip(move |window, cx| Tooltip::new(tooltip_label.clone()).build(window, cx))
+            .focus_visible(move |cell| cell.border_color(pal.ink))
+            .child(svg().path(path).size_4().flex_none().text_color(ink))
+            .on_click(on_click),
+    )
 }
 
 fn shortcut_editor(
@@ -174,9 +228,10 @@ fn shortcut_editor(
                         .min_w_0()
                         .child(control_input(input).cleanable(true)),
                 )
-                .child(
-                    Button::new("ring-add-shortcut")
-                        .compact()
+                .child(dsm::bracketed(
+                    "ring-add-shortcut",
+                    pal,
+                    control_button("ring-add-shortcut")
                         .label(tr!("common.add"))
                         .on_click(move |_, _, cx| {
                             let shortcut = submit_input.read(cx).value().to_string();
@@ -184,7 +239,7 @@ fn shortcut_editor(
                                 commit_action(slot, Action::CustomShortcut(combo), cx);
                             }
                         }),
-                ),
+                )),
         )
 }
 
@@ -205,9 +260,10 @@ fn path_editor(slot: ActionRingSlot, input: &Entity<InputState>, pal: Palette) -
                         .min_w_0()
                         .child(control_input(input).cleanable(true)),
                 )
-                .child(
-                    Button::new("ring-add-path")
-                        .compact()
+                .child(dsm::bracketed(
+                    "ring-add-path",
+                    pal,
+                    control_button("ring-add-path")
                         .label(tr!("common.add"))
                         .on_click(move |_, _, cx| {
                             let path = submit_input.read(cx).value().to_string();
@@ -215,7 +271,7 @@ fn path_editor(slot: ActionRingSlot, input: &Entity<InputState>, pal: Palette) -
                                 commit_action(slot, Action::OpenApplication(target), cx);
                             }
                         }),
-                ),
+                )),
         )
 }
 
@@ -246,22 +302,10 @@ fn action_sections(
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                svg()
-                                    .path(icon_path)
-                                    .size_4()
-                                    .flex_none()
-                                    .text_color(pal.text_muted),
-                            )
+                            .child(row_glyph(icon_path, selected, pal))
                             .child(label),
                     )
-                    .when(selected, |row| {
-                        row.child(
-                            Icon::new(IconName::Check)
-                                .size_3()
-                                .text_color(rgb(theme::ACCENT)),
-                        )
-                    })
+                    .when(selected, |row| row.child(selected_mark(pal)))
                     .on_click(move |_, _, cx| {
                         commit_action(slot, action_to_commit.clone(), cx);
                     })
