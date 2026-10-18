@@ -15,6 +15,9 @@ use gpui::{
 use openlogi_core::binding::{Action, ActionRingSlot};
 use openlogi_ipc::ActionRingInvocation;
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
+// The keypad itself (cell, gap, where each position sits, its compass code) is
+// shared with the settings app's ring editor, so the preview cannot drift.
+use openlogi_ui::ring_keypad::{CELL, GRID, cell_offset, compass, grid_position};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,13 +26,9 @@ use tokio::sync::mpsc;
 use crate::ipc::OverlayCommand;
 use crate::session::{ClickAwaySession, ShowingRing};
 
-/// The ring is drawn as a three-by-three keypad: the eight positions sit
-/// around the centre cell (cancel, where the cursor lands) one gap away, so the
-/// travel from the cursor to any action is a single cell.
-const CELL: f32 = 48.0;
-const GAP: f32 = 8.0;
-const GRID: f32 = 3.0 * CELL + 2.0 * GAP;
-/// Sheet padding around the keypad, and the ruled readout row under it.
+/// Sheet padding around the keypad, and the ruled readout row under it. The
+/// keypad is centred on the cursor, so the centre (cancel) cell is where the
+/// pointer lands.
 const PAD: f32 = 10.0;
 const READOUT: f32 = 28.0;
 /// Room for the floating shadow between the sheet and the window edge.
@@ -158,40 +157,11 @@ fn accent() -> Hsla {
     rgb(0x00FF_4F1F).into()
 }
 
-/// Keypad column and row of a ring position, each in `-1..=1`.
-const fn grid_position(slot: ActionRingSlot) -> (f32, f32) {
-    match slot {
-        ActionRingSlot::Top => (0.0, -1.0),
-        ActionRingSlot::TopRight => (1.0, -1.0),
-        ActionRingSlot::Right => (1.0, 0.0),
-        ActionRingSlot::BottomRight => (1.0, 1.0),
-        ActionRingSlot::Bottom => (0.0, 1.0),
-        ActionRingSlot::BottomLeft => (-1.0, 1.0),
-        ActionRingSlot::Left => (-1.0, 0.0),
-        ActionRingSlot::TopLeft => (-1.0, -1.0),
-    }
-}
-
-/// Top-left corner of a cell in window coordinates.
+/// Top-left corner of a cell in window coordinates: the shared keypad,
+/// centred on the window (and so on the cursor).
 fn cell_origin(column: f32, row: f32) -> (f32, f32) {
-    (
-        CENTER - CELL / 2.0 + column * (CELL + GAP),
-        CENTER - CELL / 2.0 + row * (CELL + GAP),
-    )
-}
-
-/// Compass code shown in the readout for a hovered position.
-const fn compass(slot: ActionRingSlot) -> &'static str {
-    match slot {
-        ActionRingSlot::Top => "N",
-        ActionRingSlot::TopRight => "NE",
-        ActionRingSlot::Right => "E",
-        ActionRingSlot::BottomRight => "SE",
-        ActionRingSlot::Bottom => "S",
-        ActionRingSlot::BottomLeft => "SW",
-        ActionRingSlot::Left => "W",
-        ActionRingSlot::TopLeft => "NW",
-    }
+    let (x, y) = cell_offset(column, row);
+    (CENTER - GRID / 2.0 + x, CENTER - GRID / 2.0 + y)
 }
 
 /// Four L marks drawn outside a cell's corners. Pure paint: no handlers, so
