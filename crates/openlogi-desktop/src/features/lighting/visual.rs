@@ -4,9 +4,7 @@
 //! the protocol-neutral generated visual and never borrow another model's
 //! image or diffuser geometry.
 
-use gpui::{
-    BoxShadow, ParentElement, Styled, div, hsla, img, point, prelude::FluentBuilder as _, px,
-};
+use gpui::{ParentElement, Styled, div, hsla, img, prelude::FluentBuilder as _, px};
 use gpui_component::{Icon, IconName};
 use openlogi_core::config::LightSettings;
 
@@ -49,7 +47,6 @@ pub(crate) fn detail(
         .flex_1()
         .min_w(px(440.))
         .h(px(520.))
-        .rounded(pal.card_radius)
         .border_1()
         .border_color(pal.border)
         .bg(pal.panel)
@@ -102,28 +99,18 @@ fn generated_visual(
     let halo_size = width.min(height) * 0.56;
     let face_size = halo_size * 0.58;
 
+    // Square, flat plates: the light's own colour is the content here, so it
+    // stays, but it is never a glow.
     let halo = div()
         .size(px(halo_size))
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
         .bg(if powered {
             glow.opacity(0.08 + brightness * 0.18)
         } else {
             pal.muted
         });
-    let halo = if powered {
-        halo.shadow(vec![BoxShadow {
-            color: glow.opacity(0.12 + brightness * 0.2),
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(34.),
-            spread_radius: px(3.),
-            inset: false,
-        }])
-    } else {
-        halo
-    };
 
     div()
         .w(px(width))
@@ -139,7 +126,6 @@ fn generated_visual(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
                     .border_1()
                     .border_color(if powered {
                         glow.opacity(0.55)

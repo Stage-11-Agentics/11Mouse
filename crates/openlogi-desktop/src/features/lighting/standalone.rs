@@ -5,10 +5,11 @@ use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::Toggle;
 
 use super::visual::LightView;
-use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, Typography as _};
 use gpui::{
-    BoxShadow, Context, Hsla, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, hsla, point, prelude::FluentBuilder as _, px, rgb,
+    Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::{Icon, IconName, Selectable as _, h_flex, slider::Slider, v_flex};
 use openlogi_core::{
@@ -251,16 +252,14 @@ fn light_hero(device_name: &str, view: LightView, pal: Palette) -> impl IntoElem
         )
 }
 
+/// The light's emblem: a square plate with the sun or moon glyph. On is a
+/// latched state, so the plate inverts; off is an edged chip in the meta
+/// colour. No amber, no glow.
 fn light_emblem(enabled: bool, pal: Palette) -> impl IntoElement {
-    let halo = if enabled {
-        hsla(0.105, 0.9, 0.66, 0.22)
+    let (fill, edge, ink) = if enabled {
+        (pal.inv_bg, pal.inv_bg, pal.inv_fg)
     } else {
-        pal.muted
-    };
-    let icon_color: Hsla = if enabled {
-        hsla(0.105, 0.9, 0.66, 1.)
-    } else {
-        pal.text_muted
+        (pal.control, pal.border, pal.text_muted)
     };
     let icon = if enabled {
         IconName::Sun
@@ -275,24 +274,10 @@ fn light_emblem(enabled: bool, pal: Palette) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(pal.card_radius)
-        .bg(halo)
+        .bg(fill)
         .border_1()
-        .border_color(if enabled {
-            hsla(0.105, 0.9, 0.66, 0.35)
-        } else {
-            pal.border
-        })
-        .when(enabled, |this| {
-            this.shadow(vec![BoxShadow {
-                color: hsla(0.105, 0.9, 0.66, 0.25),
-                offset: point(px(0.), px(0.)),
-                blur_radius: px(18.),
-                spread_radius: px(1.),
-                inset: false,
-            }])
-        })
-        .child(Icon::new(icon).size_7().text_color(icon_color))
+        .border_color(edge)
+        .child(Icon::new(icon).size_7().text_color(ink))
 }
 
 #[cfg(target_os = "macos")]
@@ -302,7 +287,6 @@ fn camera_automation(current: LightSettings, pal: Palette) -> impl IntoElement {
         .justify_between()
         .items_center()
         .gap_3()
-        .rounded(pal.control_radius)
         .border_1()
         .border_color(pal.border)
         .bg(pal.muted)
@@ -348,7 +332,7 @@ fn light_status(view: LightView, pal: Palette) -> impl IntoElement {
     } else {
         (tr!("common.off"), theme::StatusMark::Off)
     };
-    crate::ui::dsm::status(mark, label, pal)
+    dsm::status(mark, label, pal)
 }
 
 fn control_well(
@@ -360,7 +344,6 @@ fn control_well(
 ) -> impl IntoElement {
     v_flex()
         .gap_3()
-        .rounded(pal.control_radius)
         .border_1()
         .border_color(pal.border)
         .bg(pal.muted)
@@ -369,12 +352,12 @@ fn control_well(
             h_flex()
                 .justify_between()
                 .items_baseline()
-                .child(div().text_caption().text_color(pal.text_muted).child(title))
+                .child(dsm::mono_label(title, pal))
+                // The value is a readout, not a live alarm: mono, in ink.
                 .child(
                     div()
-                        .text_body()
-                        .text_color(rgb(ACCENT))
-                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_readout()
+                        .text_color(pal.text_primary)
                         .child(value),
                 ),
         )
@@ -382,7 +365,7 @@ fn control_well(
         .child(
             h_flex()
                 .justify_between()
-                .text_caption()
+                .text_placard()
                 .text_color(pal.text_muted)
                 .child(endpoints.0)
                 .child(endpoints.1),
@@ -408,27 +391,27 @@ fn midpoint(range: LightValueRange) -> u16 {
     range.quantize(range.min() + (range.max() - range.min()) / 2)
 }
 
+/// The state of the last light command: a status square and its words. A
+/// command in flight or one that failed is live (orange); offline is an
+/// outline. The words stay in the grotesk, since a failure carries a message.
 fn light_command_status(status: LightCommandStatus, pal: Palette) -> impl IntoElement {
-    let (label, color) = match status {
+    let (label, mark) = match status {
         LightCommandStatus::Pending => (
             tr!("lighting.applying_light_setting").to_string(),
-            pal.text_muted,
+            theme::StatusMark::Live,
         ),
         LightCommandStatus::Failed(error) => (
             format!("{}: {error}", tr!("common.unavailable")),
-            pal.text_muted,
+            theme::StatusMark::Live,
         ),
-        LightCommandStatus::Offline => (
-            tr!("device.offline").to_string(),
-            pal.text_muted,
-        ),
+        LightCommandStatus::Offline => (tr!("device.offline").to_string(), theme::StatusMark::Off),
     };
     h_flex()
-        .gap_1p5()
+        .gap(px(7.))
         .items_center()
         .text_caption()
         .text_color(pal.text_muted)
-        .child(div().size_1p5().rounded_full().bg(color))
+        .child(dsm::status_square(mark, pal))
         .child(label)
 }
 
