@@ -47,7 +47,7 @@ use crate::services::assets::{GlowGeometry, ResolvedAsset};
 use crate::state::{AppState, StateEvent};
 use crate::ui::action::localized_action_label;
 use crate::ui::components::MenuRow;
-use crate::ui::theme::{self, ACCENT_BLUE, Palette, Typography as _};
+use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
 use gpui::ease_in_out;
 use gpui::{Animation, AnimationExt, img};
 
@@ -509,19 +509,19 @@ impl RenderOnce for KeyCallout {
             .rounded_md()
             .border_1()
             .border_color(if highlighted {
-                rgb(ACCENT_BLUE).into()
+                rgb(ACCENT).into()
             } else {
                 pal.border
             })
             .bg(if highlighted {
-                theme::accent_tint()
+                pal.control
             } else {
                 pal.control
             })
             .cursor_pointer()
             .hover(move |s| {
                 s.bg(if highlighted {
-                    theme::accent_tint_hover()
+                    pal.control_hover
                 } else {
                     pal.control_hover
                 })
@@ -531,7 +531,7 @@ impl RenderOnce for KeyCallout {
                     .text_caption()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if highlighted {
-                        rgb(ACCENT_BLUE).into()
+                        rgb(ACCENT).into()
                     } else {
                         pal.text_primary
                     })
@@ -546,7 +546,7 @@ impl RenderOnce for KeyCallout {
                     .when_some(binding_icon, |row, icon| {
                         row.child(svg().path(icon).size(px(9.)).flex_none().text_color(
                             if highlighted {
-                                rgb(ACCENT_BLUE).into()
+                                rgb(ACCENT).into()
                             } else {
                                 pal.text_muted
                             },
@@ -560,7 +560,7 @@ impl RenderOnce for KeyCallout {
                             .whitespace_nowrap()
                             .text_caption()
                             .text_color(if highlighted {
-                                rgb(ACCENT_BLUE).into()
+                                rgb(ACCENT).into()
                             } else {
                                 pal.text_muted
                             })
@@ -612,19 +612,16 @@ fn key_click_target(
                     .flex()
                     .items_center()
                     .justify_center()
+                    // A live key is a square orange terminus, as on the mouse
+                    // diagram's callouts; the halo is the same orange, faint.
                     .child(
                         div()
                             .w(px(KEY_HOTSPOT_DOT))
                             .h(px(KEY_HOTSPOT_DOT))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(gpui::Hsla::from(rgb(ACCENT_BLUE)))
-                            .bg(gpui::Hsla::from(rgb(ACCENT_BLUE))),
+                            .bg(gpui::Hsla::from(rgb(ACCENT))),
                     )
-                    .rounded_full()
                     .border_1()
-                    .border_color(theme::accent_tint_hover())
-                    .bg(theme::accent_tint()),
+                    .border_color(gpui::Hsla::from(rgb(ACCENT)).opacity(0.35)),
             )
         })
         .on_hover(move |hovered, _window, cx| {
@@ -689,7 +686,7 @@ fn paint_keyboard_leaders(
         path.line_to(end);
         if let Ok(path) = path.build() {
             if highlighted {
-                window.paint_path(path, rgb(ACCENT_BLUE));
+                window.paint_path(path, rgb(ACCENT));
             } else {
                 window.paint_path(path, hsla(0., 0., 0.55, 0.35));
             }
@@ -885,7 +882,7 @@ fn panel_action_rows(
                             s.child(
                                 gpui_component::Icon::new(gpui_component::IconName::Check)
                                     .size_3()
-                                    .text_color(rgb(ACCENT_BLUE)),
+                                    .text_color(rgb(ACCENT)),
                             )
                         })
                         .on_click(move |_ev, _window, cx| {

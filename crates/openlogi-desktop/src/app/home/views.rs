@@ -227,8 +227,8 @@ fn device_card_element(
         .aria_description(device_accessibility_description(record))
         .aria_selected(active)
         .cursor_pointer()
-        .hover(move |card| card.border_color(rgb(theme::ACCENT_BLUE)).shadow_sm())
-        .focus_visible(move |card| card.border_color(rgb(theme::ACCENT_BLUE)).shadow_sm())
+        .hover(move |card| card.border_color(rgb(theme::ACCENT)).shadow_sm())
+        .focus_visible(move |card| card.border_color(rgb(theme::ACCENT)).shadow_sm())
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| {
                 this.open_device(record_key.clone(), cx);
@@ -328,8 +328,8 @@ fn device_list_row(
         .aria_description(device_accessibility_description(record))
         .aria_selected(active)
         .cursor_pointer()
-        .hover(move |row| row.border_color(rgb(theme::ACCENT_BLUE)).shadow_sm())
-        .focus_visible(move |row| row.border_color(rgb(theme::ACCENT_BLUE)).shadow_sm())
+        .hover(move |row| row.border_color(rgb(theme::ACCENT)).shadow_sm())
+        .focus_visible(move |row| row.border_color(rgb(theme::ACCENT)).shadow_sm())
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| {
                 this.open_device(record_key.clone(), cx);

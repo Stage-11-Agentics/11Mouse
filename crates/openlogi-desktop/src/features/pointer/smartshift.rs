@@ -35,7 +35,7 @@ use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::Toggle;
 use crate::ui::section::section_label;
 use crate::ui::status::{retry_line, status_line};
-use crate::ui::theme::{self, ACCENT_BLUE, Palette, Typography as _};
+use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
 
 /// Friendly slider range for the `autoDisengage` threshold. The wire field is
 /// `0x01`–`0xFE` (0.25 turn/s steps); the slider exposes the usable band
@@ -172,7 +172,7 @@ impl SmartShiftPanel {
             );
 
         let value_color = if sensitivity_enabled {
-            rgb(ACCENT_BLUE).into()
+            rgb(ACCENT).into()
         } else {
             pal.text_muted
         };
@@ -240,7 +240,7 @@ impl SmartShiftPanel {
                     .child(
                         div()
                             .text_body()
-                            .text_color(rgb(ACCENT_BLUE))
+                            .text_color(rgb(ACCENT))
                             .child(format!("{display}")),
                     ),
             )

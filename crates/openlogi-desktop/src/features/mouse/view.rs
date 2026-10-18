@@ -26,7 +26,7 @@ use crate::app::{glow_canvas, keyboard_glow};
 use crate::features::profiles::{friendly_app_name, profile_canvas_status};
 use crate::services::assets::{GlowGeometry, ResolvedAsset};
 use crate::state::{AppState, DeviceKey, DeviceRecord, StateEvent};
-use crate::ui::theme::{self, ACCENT_BLUE};
+use crate::ui::theme::{self, ACCENT};
 
 const SIDE_GAP: f32 = 24.;
 const LABEL_W: f32 = 156.;
@@ -671,12 +671,12 @@ impl RenderOnce for HotspotTrigger {
                     .rounded_full()
                     .border_1()
                     .border_color(if highlighted {
-                        gpui::Hsla::from(rgb(ACCENT_BLUE))
+                        gpui::Hsla::from(rgb(ACCENT))
                     } else {
                         hsla(0., 0., 0.95, 0.85)
                     })
                     .bg(if highlighted {
-                        gpui::Hsla::from(rgb(ACCENT_BLUE))
+                        gpui::Hsla::from(rgb(ACCENT))
                     } else {
                         hsla(0., 0., 0.18, 0.85)
                     }),
@@ -685,7 +685,7 @@ impl RenderOnce for HotspotTrigger {
                 style
                     .rounded_full()
                     .border_2()
-                    .border_color(rgb(ACCENT_BLUE))
+                    .border_color(rgb(ACCENT))
             })
             .on_click(move |_event, _window, cx| {
                 click_view.update(cx, |this, cx| {

@@ -259,7 +259,7 @@ fn action_sections(
                         row.child(
                             Icon::new(IconName::Check)
                                 .size_3()
-                                .text_color(rgb(theme::ACCENT_BLUE)),
+                                .text_color(rgb(theme::ACCENT)),
                         )
                     })
                     .on_click(move |_, _, cx| {

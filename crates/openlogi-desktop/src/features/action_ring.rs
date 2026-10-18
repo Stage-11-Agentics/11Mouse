@@ -306,12 +306,12 @@ fn slot_button(
         .rounded_full()
         .border_2()
         .border_color(if selected {
-            rgb(theme::ACCENT_BLUE).into()
+            rgb(theme::ACCENT).into()
         } else {
             pal.border
         })
         .bg(if selected {
-            theme::accent_tint()
+            pal.control
         } else {
             pal.control
         })
@@ -335,16 +335,16 @@ fn slot_button(
         })
         .hover(move |button| {
             button.bg(if selected {
-                theme::accent_tint_hover()
+                pal.control_hover
             } else {
                 pal.control_hover
             })
         })
         .focus_visible(move |button| {
             button
-                .border_color(rgb(theme::ACCENT_BLUE))
+                .border_color(rgb(theme::ACCENT))
                 .bg(if selected {
-                    theme::accent_tint_hover()
+                    pal.control_hover
                 } else {
                     pal.control_hover
                 })

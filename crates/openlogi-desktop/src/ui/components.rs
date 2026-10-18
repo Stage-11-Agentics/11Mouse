@@ -1,13 +1,14 @@
-//! Reusable, theme-aware desktop components.
+//! Reusable, theme-aware desktop components, drawn in Datasheet Mono.
 //!
 //! These components own their semantic state and resolve the active palette at
 //! render time, so callers do not have to thread colours through free-function
-//! builders.
+//! builders. Selection is inversion, hover is brackets, and nothing jumps: a
+//! toggle's state word sits in a fixed box, a chip keeps its edge at rest.
 
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement, Interactivity, IntoElement,
     ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
@@ -19,7 +20,8 @@ use gpui_component::{
     v_flex,
 };
 
-use super::theme::{self, ACCENT_BLUE, SelectableStyle as _, Typography as _};
+use super::dsm;
+use super::theme::{self, SelectableStyle as _, Typography as _};
 
 /// A gpui-component button at the house control height.
 ///
@@ -67,7 +69,12 @@ pub(crate) fn control_select<D: SearchableListDelegate + 'static>(
     Select::new(state).small().min_h(px(theme::CONTROL_H))
 }
 
-/// A controlled on/off switch with a compact state label.
+/// Width reserved for a toggle's state word, so `ON` and `OFF` (or a custom
+/// word) swap in place and the switch beside them never moves.
+const TOGGLE_WORD_W: f32 = 30.;
+
+/// A controlled on/off switch with a fixed-width mono state word beside it.
+/// The switch takes brackets on hover; the word is a readout, not a control.
 #[derive(IntoElement)]
 pub(crate) struct Toggle {
     id: ElementId,
@@ -96,6 +103,7 @@ impl Toggle {
         }
     }
 
+    /// A word to show in place of the ON / OFF default (e.g. "unavailable").
     #[must_use]
     pub(crate) fn label(mut self, label: impl Into<Option<SharedString>>) -> Self {
         self.label = label.into();
@@ -150,23 +158,29 @@ impl Sizable for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let label = self.label.unwrap_or_else(|| {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let pal = theme::palette(cx);
+        let word = self.label.unwrap_or_else(|| {
             if self.selected {
                 tr!("common.on")
             } else {
                 tr!("common.off")
             }
         });
-        let mut toggle = Switch::new(self.id)
+        let mut toggle = Switch::new(self.id.clone())
             .checked(self.selected)
             .disabled(self.disabled)
             .with_size(self.size)
-            .label(label)
-            .color(rgb(ACCENT_BLUE));
+            .accessibility_label(word.clone())
+            .color(pal.ink);
         if let Some(handler) = self.on_change {
             toggle = toggle.on_click(move |selected, window, cx| handler(selected, window, cx));
         }
+        let word_color = if self.selected && !self.disabled {
+            pal.text_primary
+        } else {
+            pal.text_muted
+        };
         h_flex()
             .items_center()
             .gap_2()
@@ -174,31 +188,58 @@ impl RenderOnce for Toggle {
                 row.min_w(width).justify_center()
             })
             .when_some(self.icon, |row, icon| row.child(Icon::new(icon).size_3()))
-            .child(toggle)
+            .child(dsm::bracketed(
+                format!("toggle:{:?}", self.id),
+                pal,
+                toggle,
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(TOGGLE_WORD_W))
+                    .text_placard()
+                    .text_color(word_color)
+                    .whitespace_nowrap()
+                    .child(word.to_uppercase()),
+            )
     }
 }
 
-/// A titled card used by device-detail panels.
+/// A zone of a sheet: a lettered zone label with a rule running to the edge,
+/// and the content under it. The datasheet's unit of grouping, in place of a
+/// filled, rounded card. Used by the device-detail panels.
 #[derive(IntoElement)]
 pub(crate) struct PanelCard {
     title: SharedString,
-    icon: Icon,
+    index: Option<SharedString>,
     content: AnyElement,
     fill: bool,
 }
 
 impl PanelCard {
+    /// A zone named `title`. The `icon` the old card carried is no longer
+    /// drawn — Datasheet Mono has no decorative icons — and is accepted only
+    /// so call sites keep compiling until each names its zone with
+    /// [`Self::index`].
     pub(crate) fn new(
         title: impl Into<SharedString>,
-        icon: Icon,
+        _icon: Icon,
         content: impl IntoElement,
     ) -> Self {
         Self {
             title: title.into(),
-            icon,
+            index: None,
             content: content.into_any_element(),
             fill: false,
         }
+    }
+
+    /// The zone's letter or number (`A`, `01`), drawn in the inverted square
+    /// that heads it.
+    #[must_use]
+    pub(crate) fn index(mut self, index: impl Into<SharedString>) -> Self {
+        self.index = Some(index.into());
+        self
     }
 
     #[must_use]
@@ -211,39 +252,35 @@ impl PanelCard {
 impl RenderOnce for PanelCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
-        div()
+        v_flex()
             .w_full()
             .when(self.fill, gpui::Styled::h_full)
             .max_w_full()
             .min_w_0()
-            .rounded(pal.card_radius)
-            .border_1()
-            .border_color(pal.border)
-            .bg(pal.panel)
-            .p(theme::CARD_PAD.rems())
-            .child(
-                v_flex()
-                    .gap(theme::CARD_GAP.rems())
-                    .when(!self.title.is_empty(), |this| {
-                        this.child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .text_color(pal.text_primary)
-                                .child(self.icon.size_4().text_color(pal.text_muted))
-                                .child(div().text_subheading().child(self.title)),
-                        )
-                    })
-                    .child(self.content),
-            )
+            .gap(theme::CARD_GAP.rems())
+            .when(!self.title.is_empty(), |this| {
+                this.child(match self.index {
+                    Some(index) => dsm::zone_label(index, self.title, pal),
+                    None => h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(dsm::mono_value(self.title, pal))
+                        .child(div().flex_1().h(px(1.)).bg(pal.border)),
+                })
+            })
+            .child(self.content)
     }
 }
 
 type ClickHandler = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// A full-width row in an action menu.
+/// A full-width row in an action menu or picker list. Selected rows invert;
+/// every row takes brackets on hover. Lists that hold these must inset their
+/// rows from the list edge so the brackets fit outside.
 #[derive(IntoElement)]
 pub(crate) struct MenuRow {
+    id: ElementId,
     base: BaseButton,
     selected: bool,
     children: Vec<AnyElement>,
@@ -252,8 +289,10 @@ pub(crate) struct MenuRow {
 
 impl MenuRow {
     pub(crate) fn new(id: impl Into<ElementId>) -> Self {
+        let id = id.into();
         Self {
-            base: BaseButton::new(id),
+            base: BaseButton::new(id.clone()),
+            id,
             selected: false,
             children: Vec::new(),
             on_click: None,
@@ -306,7 +345,8 @@ impl RenderOnce for MenuRow {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
         let selected = self.selected;
-        self.base
+        let row = self
+            .base
             .selected(selected)
             .aria_selected(selected)
             .w_full()
@@ -316,34 +356,23 @@ impl RenderOnce for MenuRow {
             .gap_2()
             .px_2()
             .py_1p5()
-            .rounded(pal.control_radius)
             .text_body()
             .text_color(pal.text_primary)
-            .selected_fill(selected)
-            .hover(move |style| {
-                style.bg(if selected {
-                    theme::accent_tint_hover()
-                } else {
-                    pal.control_hover
-                })
-            })
-            .focus_visible(move |style| {
-                style.bg(if selected {
-                    theme::accent_tint_hover()
-                } else {
-                    pal.control_hover
-                })
-            })
+            .selected_fill(selected, pal)
+            .cursor_pointer()
             .children(self.children)
             .when_some(self.on_click, |row, handler| {
                 row.on_click(move |event, window, cx| handler(event, window, cx))
-            })
+            });
+        dsm::bracketed(format!("menu-row:{:?}", self.id), pal, row).w_full()
     }
 }
 
-/// A selectable camera-profile chip.
+/// A selectable profile chip: a square, edged tab that inverts when selected
+/// and takes brackets on hover.
 #[derive(IntoElement)]
 pub(crate) struct ProfileTab {
+    id: ElementId,
     base: BaseButton,
     label: SharedString,
     icon: Option<Icon>,
@@ -355,8 +384,10 @@ pub(crate) struct ProfileTab {
 
 impl ProfileTab {
     pub(crate) fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        let id = id.into();
         Self {
-            base: BaseButton::new(id).role(Role::Tab),
+            base: BaseButton::new(id.clone()).role(Role::Tab),
+            id,
             label: label.into(),
             icon: None,
             selected: false,
@@ -422,53 +453,26 @@ impl StatefulInteractiveElement for ProfileTab {}
 impl RenderOnce for ProfileTab {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
-        let accent = rgb(ACCENT_BLUE);
         let has_delete = self.delete.is_some();
         let label = self.label;
-        self.base
-            .selected(self.selected)
-            .aria_selected(self.selected)
+        let selected = self.selected;
+        let tab = self
+            .base
+            .selected(selected)
+            .aria_selected(selected)
             .accessibility_label(label.clone())
             .when(!has_delete, gpui::Styled::px_2)
             .when(has_delete, |tab| tab.pl_2().pr_1())
             .flex()
-            .py_0p5()
-            .gap_1()
+            .h(px(24.))
+            .gap_1p5()
             .items_center()
-            .rounded_full()
-            .border_1()
-            .border_color(if self.selected {
-                accent.into()
-            } else {
-                pal.border
-            })
+            .selected_border(selected, pal)
             .text_caption()
-            .text_color(if self.selected {
-                pal.text_primary
-            } else {
-                pal.text_muted
-            })
-            .bg(if self.selected {
-                theme::accent_tint()
-            } else {
-                pal.control
-            })
-            .hover(move |style| {
-                style.bg(if self.selected {
-                    theme::accent_tint_hover()
-                } else {
-                    pal.control_hover
-                })
-            })
-            .focus_visible(move |style| {
-                style
-                    .bg(if self.selected {
-                        theme::accent_tint_hover()
-                    } else {
-                        pal.control_hover
-                    })
-                    .border_color(accent)
-            })
+            .text_color(pal.text_primary)
+            .bg(pal.page)
+            .selected_fill(selected, pal)
+            .cursor_pointer()
             .when_some(self.icon, |tab, icon| tab.child(icon.size_3()))
             .child(label.clone())
             .children(self.children)
@@ -476,29 +480,30 @@ impl RenderOnce for ProfileTab {
                 tab.on_click(move |event, window, cx| handler(event, window, cx))
             })
             .when_some(self.delete, |tab, (id, handler)| {
+                let ink = if selected { pal.inv_fg } else { pal.text_muted };
                 tab.child(
                     BaseButton::new(id)
                         .accessibility_label(
                             tr!("common.remove_named_item", name => label.to_string()),
                         )
                         .px_0p5()
-                        .rounded_full()
-                        .text_color(pal.text_muted)
-                        .hover(|style| style.text_color(pal.text_primary))
-                        .focus_visible(|style| style.text_color(pal.text_primary))
+                        .text_color(ink)
                         .child(Icon::new(IconName::Close).size_3())
                         .on_click(move |event, window, cx| {
                             cx.stop_propagation();
                             handler(event, window, cx);
                         }),
                 )
-            })
+            });
+        dsm::bracketed(format!("profile-tab:{:?}", self.id), pal, tab)
     }
 }
 
-/// A selected-state container for one DPI preset and its actions.
+/// A container for one DPI preset and its actions: an edged square chip that
+/// inverts when it is the active preset and takes brackets on hover.
 #[derive(IntoElement)]
 pub(crate) struct PresetChip {
+    id: ElementId,
     base: Stateful<gpui::Div>,
     selected: bool,
     children: Vec<AnyElement>,
@@ -506,8 +511,10 @@ pub(crate) struct PresetChip {
 
 impl PresetChip {
     pub(crate) fn new(id: impl Into<ElementId>) -> Self {
+        let id = id.into();
         Self {
-            base: h_flex().id(id),
+            base: h_flex().id(id.clone()),
+            id,
             selected: false,
             children: Vec::new(),
         }
@@ -535,23 +542,19 @@ impl RenderOnce for PresetChip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
         let selected = self.selected;
-        self.base
+        let chip = self
+            .base
             .h(px(28.))
-            .px_2()
-            .gap_2()
+            .px_1()
+            .gap_1()
             .items_center()
-            .rounded(pal.control_radius)
             .selected_border(selected, pal)
-            .bg(pal.control)
-            .selected_fill(selected)
-            .hover(move |style| {
-                style.bg(if selected {
-                    theme::accent_tint_hover()
-                } else {
-                    pal.control_hover
-                })
-            })
-            .children(self.children)
+            .bg(pal.page)
+            .text_mono()
+            .text_color(pal.text_primary)
+            .selected_fill(selected, pal)
+            .children(self.children);
+        dsm::bracketed(format!("preset-chip:{:?}", self.id), pal, chip)
     }
 }
 

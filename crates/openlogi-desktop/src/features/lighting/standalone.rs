@@ -5,7 +5,7 @@ use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::Toggle;
 
 use super::visual::LightView;
-use crate::ui::theme::{self, ACCENT_BLUE, Palette, Typography as _};
+use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
 use gpui::{
     BoxShadow, Context, Hsla, IntoElement, ParentElement, Render, Styled, Subscription, Window,
     div, hsla, point, prelude::FluentBuilder as _, px, rgb,
@@ -341,20 +341,14 @@ fn camera_automation(current: LightSettings, pal: Palette) -> impl IntoElement {
 
 fn light_status(view: LightView, pal: Palette) -> impl IntoElement {
     let LightView { online, enabled } = view;
-    let (label, color) = if !online {
-        (tr!("device.offline"), theme::STATUS_OFFLINE)
+    let (label, mark) = if !online {
+        (tr!("device.offline"), theme::StatusMark::Off)
     } else if enabled {
-        (tr!("common.on"), theme::STATUS_CONNECTED)
+        (tr!("common.on"), theme::StatusMark::On)
     } else {
-        (tr!("common.off"), theme::STATUS_OFFLINE)
+        (tr!("common.off"), theme::StatusMark::Off)
     };
-    h_flex()
-        .gap_1p5()
-        .items_center()
-        .text_caption()
-        .text_color(pal.text_muted)
-        .child(div().size_1p5().rounded_full().bg(rgb(color)))
-        .child(label)
+    crate::ui::dsm::status(mark, label, pal)
 }
 
 fn control_well(
@@ -379,7 +373,7 @@ fn control_well(
                 .child(
                     div()
                         .text_body()
-                        .text_color(rgb(ACCENT_BLUE))
+                        .text_color(rgb(ACCENT))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .child(value),
                 ),
@@ -422,11 +416,11 @@ fn light_command_status(status: LightCommandStatus, pal: Palette) -> impl IntoEl
         ),
         LightCommandStatus::Failed(error) => (
             format!("{}: {error}", tr!("common.unavailable")),
-            Hsla::from(rgb(theme::STATUS_OFFLINE)),
+            pal.text_muted,
         ),
         LightCommandStatus::Offline => (
             tr!("device.offline").to_string(),
-            Hsla::from(rgb(theme::STATUS_OFFLINE)),
+            pal.text_muted,
         ),
     };
     h_flex()

@@ -2,7 +2,7 @@
 
 use crate::state::AppState;
 use crate::ui::components::ProfileTab;
-use crate::ui::theme::{self, ACCENT_BLUE, Palette, Typography as _};
+use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
 use gpui::{
     ClickEvent, Context, ElementId, InteractiveElement, MouseButton, MouseDownEvent, ParentElement,
     Role, SharedString, StatefulInteractiveElement as _, Styled, Toggled, div,
@@ -145,7 +145,7 @@ pub(super) fn control_row(
                 .text_color(if dimmed {
                     pal.text_muted
                 } else {
-                    rgb(ACCENT_BLUE).into()
+                    rgb(ACCENT).into()
                 })
                 .child(format!("{value}")),
         );
@@ -157,7 +157,7 @@ pub(super) fn control_row(
         && let Some(toggle) = slider.control.auto_toggle()
         && let Some(auto_ix) = panel.autos.iter().position(|a| a.toggle == toggle)
     {
-        let accent = rgb(ACCENT_BLUE);
+        let accent = rgb(ACCENT);
         auto_cell = auto_cell.child(
             BaseButton::new((ElementId::from("camera-control-auto"), toggle.name()))
                 .role(Role::CheckBox)
@@ -172,7 +172,7 @@ pub(super) fn control_row(
                 .text_caption()
                 .text_color(if on { pal.text_primary } else { pal.text_muted })
                 .bg(if on {
-                    theme::accent_tint()
+                    pal.control
                 } else {
                     pal.control
                 })
@@ -207,7 +207,7 @@ fn frequency_row(
     .filter(|(value, _, _)| slider.range.supports(*value))
     {
         let active = value == current;
-        let accent = rgb(ACCENT_BLUE);
+        let accent = rgb(ACCENT);
         let accessibility_label = label.clone();
         choices = choices.child(
             BaseButton::new(("camera-frequency", id))
@@ -232,7 +232,7 @@ fn frequency_row(
                     pal.text_muted
                 })
                 .bg(if active {
-                    theme::accent_tint()
+                    pal.control
                 } else {
                     pal.control
                 })
@@ -274,7 +274,7 @@ fn binary_control_row(
 ) -> gpui::Stateful<gpui::Div> {
     let slider = &panel.sliders[ix];
     let on = slider.value(cx) != 0;
-    let accent = rgb(ACCENT_BLUE);
+    let accent = rgb(ACCENT);
     h_flex()
         .id(("camera-control-row", ix))
         .w_full()
@@ -304,7 +304,7 @@ fn binary_control_row(
                 .text_caption()
                 .text_color(if on { pal.text_primary } else { pal.text_muted })
                 .bg(if on {
-                    theme::accent_tint()
+                    pal.control
                 } else {
                     pal.control
                 })
@@ -356,7 +356,7 @@ pub(super) fn reset_button(cx: &mut Context<CameraControlsPanel>) -> gpui::Div {
 
 fn chip_hover_fill(selected: bool, pal: Palette) -> gpui::Hsla {
     if selected {
-        theme::accent_tint_hover()
+        pal.control_hover
     } else {
         pal.control_hover
     }

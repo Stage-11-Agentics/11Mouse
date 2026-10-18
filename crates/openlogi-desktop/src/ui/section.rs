@@ -1,27 +1,21 @@
-//! The small muted label that heads a group inside a panel or popover.
+//! The small label that heads a group inside a panel or popover.
 //!
 //! The action picker, the Actions Ring editor, the function-row list, and the
 //! camera, pointer and lighting panels all want the same thing: one line naming
-//! the group below it, a clear step down from the card title above it. This
-//! module is the single rendering of that line. It had drifted into four
-//! dialects across those screens — two of them uppercasing already *translated*
-//! text (not a transform a UI layer can safely apply: casing is per-language,
-//! and GPUI has no `text-transform` to defer it to), and one of them set at the
-//! same size as the card title it sat under, which left no hierarchy at all.
-//!
-//! The helper fixes the *type* — one caption step, one muted colour — and
-//! returns a [`Div`] so each caller still places it: a popover list insets its
-//! heading to match its rows, a panel lets it sit flush.
+//! the group below it, a clear step down from the zone label above it. This
+//! module is the single rendering of that line: under Datasheet Mono it is a
+//! mono uppercase placard in the meta colour ([`crate::ui::dsm::mono_label`]).
+//! The helper fixes the *type*; it returns a [`Div`] so each caller still
+//! places it: a popover list insets its heading to match its rows, a panel
+//! lets it sit flush.
 
-use gpui::{Div, ParentElement, SharedString, Styled, div};
+use gpui::{Div, SharedString};
 
-use crate::ui::theme::{Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::Palette;
 
 /// A group heading inside a panel or popover. The text is pre-localized by the
-/// caller and rendered verbatim, in the case the catalog supplies.
+/// caller; the sheet casing (uppercase) is applied here.
 pub fn section_label(label: impl Into<SharedString>, pal: Palette) -> Div {
-    div()
-        .text_caption()
-        .text_color(pal.text_muted)
-        .child(label.into())
+    dsm::mono_label(label, pal)
 }

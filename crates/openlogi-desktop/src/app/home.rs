@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, Div, ElementId, Hsla, InteractiveElement,
     IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    canvas, div, fill, img, point, prelude::FluentBuilder as _, px, rgb, svg,
+    canvas, div, fill, img, point, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
@@ -272,9 +272,8 @@ fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
         )
     };
     let color: Hsla = match path {
-        "action-icons/bluetooth.svg" => rgb(theme::ACCENT_BLUE).into(),
-        "action-icons/bolt.svg" | "action-icons/unifying.svg" => {
-            rgb(theme::STATUS_CONNECTED).into()
+        "action-icons/bluetooth.svg" | "action-icons/bolt.svg" | "action-icons/unifying.svg" => {
+            pal.text_primary
         }
         _ => pal.text_muted,
     };
@@ -313,7 +312,7 @@ fn device_ring(enabled: bool) -> Hsla {
     if enabled {
         gpui::transparent_black()
     } else {
-        rgb(theme::STATUS_DISABLED).into()
+        theme::accent()
     }
 }
 

@@ -6,7 +6,7 @@ use super::{IconName, Palette, SettingPage};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::{
     ParentElement, PermissionStatus, SettingField, SettingGroup, SettingItem, SharedString, Styled,
-    div, h_flex, px, rgb, theme,
+    div, h_flex, theme,
 };
 use crate::ui::theme::Typography as _;
 #[cfg(target_os = "macos")]
@@ -168,22 +168,17 @@ fn permission_item(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn status_badge(status: PermissionStatus, pal: Palette) -> gpui::Div {
     let (label, color) = match status {
-        PermissionStatus::Granted => (tr!("permissions.granted"), theme::STATUS_CONNECTED),
-        PermissionStatus::Denied => (tr!("permissions.not_granted"), theme::STATUS_CONNECTING),
-        PermissionStatus::Unknown => (tr!("permissions.unknown"), theme::STATUS_OFFLINE),
+        PermissionStatus::Granted => (tr!("permissions.granted"), theme::StatusMark::On),
+        // Not granted is the one thing on this page that needs the user: orange.
+        PermissionStatus::Denied => (tr!("permissions.not_granted"), theme::StatusMark::Live),
+        PermissionStatus::Unknown => (tr!("permissions.unknown"), theme::StatusMark::Off),
     };
     badge(label, color, pal)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn badge(label: SharedString, color: u32, pal: Palette) -> gpui::Div {
-    h_flex()
-        .items_center()
-        .gap_1()
-        .text_caption()
-        .text_color(pal.text_primary)
-        .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
-        .child(label)
+fn badge(label: SharedString, mark: theme::StatusMark, pal: Palette) -> gpui::Div {
+    crate::ui::dsm::status(mark, label, pal)
 }
 
 /// The right-side field for one permission row: live status plus an action button (a System Settings deep link, or the Camera consent prompt).
@@ -200,7 +195,7 @@ fn permission_field(
     let never_requested = matches!(status, PermissionStatus::Unknown)
         && matches!(permission, Permission::Bluetooth | Permission::Camera);
     let status_el = if never_requested {
-        badge(tr!("permissions.not_requested"), theme::STATUS_OFFLINE, pal)
+        badge(tr!("permissions.not_requested"), theme::StatusMark::Off, pal)
     } else {
         status_badge(status, pal)
     };
