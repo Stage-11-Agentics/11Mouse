@@ -39,9 +39,6 @@ pub(crate) fn grouped_catalog() -> Vec<(Category, Vec<Action>)> {
     sections
 }
 
-/// Icon for a gesture-mode button's five-direction summary.
-pub(crate) const GESTURE_BUTTON_ICON: &str = "action-icons/move.svg";
-
 /// Icon for one gesture direction: an arrow away from the centre, or the
 /// centre itself for the click. Four come from gpui-component's bundled set
 /// and the dot is vendored, but all five are lucide at the same stroke weight
