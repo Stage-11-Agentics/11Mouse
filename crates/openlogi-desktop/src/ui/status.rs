@@ -6,10 +6,11 @@
 //! rendering of those rows so they read identically across panels; only the
 //! retry action differs, injected by the caller.
 
-use gpui::{App, ElementId, ParentElement, SharedString, Styled, div, px};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui::{App, ElementId, InteractiveElement as _, ParentElement, SharedString, Styled, div, px};
+use gpui_base::Button as BaseButton;
 
-use crate::ui::theme::{Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{Palette, StatusMark, Typography as _};
 
 /// Fixed height for a status / retry row, so swapping a slider out for a status
 /// message (or back) doesn't make the panel jump.
@@ -20,25 +21,38 @@ const ROW_H: f32 = 28.;
 pub fn status_line(text: impl Into<SharedString>, pal: Palette) -> gpui::Div {
     div()
         .h(px(ROW_H))
-        .text_body()
+        .flex()
+        .items_center()
+        .text_caption()
         .text_color(pal.text_muted)
         .child(text.into())
 }
 
-/// A clickable accent line that re-arms a failed read on click. `on_retry` runs
-/// the panel's query retry — the only recovery
-/// path when the gallery holds a single device, where re-selecting is a no-op.
+/// A failed read that re-arms on click: an orange square and the message in
+/// mono (a failure is the one thing in the panel that needs the user), with
+/// brackets under the pointer. `on_retry` runs the panel's query retry — the
+/// only recovery path when the gallery holds a single device, where
+/// re-selecting is a no-op.
 pub fn retry_line(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     pal: Palette,
     on_retry: impl Fn(&mut App) + 'static,
-) -> Button {
-    Button::new(id)
-        .text()
-        .h(px(ROW_H))
-        .text_body()
-        .text_color(pal.text_primary)
-        .label(text)
-        .on_click(move |_event, _window, cx| on_retry(cx))
+) -> gpui::Div {
+    let id = id.into();
+    let text = text.into();
+    dsm::bracketed(
+        format!("retry-line:{id:?}"),
+        pal,
+        BaseButton::new(id)
+            .accessibility_label(text.clone())
+            .h(px(ROW_H))
+            .px_1()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .focus_visible(move |style| style.border_color(pal.ink))
+            .child(dsm::status(StatusMark::Live, text, pal))
+            .on_click(move |_event, _window, cx| on_retry(cx)),
+    )
 }
