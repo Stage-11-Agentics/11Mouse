@@ -283,7 +283,7 @@ impl RenderOnce for SheetButton {
             .flex_none()
             .h(px(theme::CONTROL_H))
             .px(px(14.))
-            .when_some(self.min_width, |button, width| button.min_w(width))
+            .when_some(self.min_width, gpui::Styled::min_w)
             .border_1()
             .border_color(edge)
             .bg(fill)
