@@ -274,8 +274,12 @@ impl RenderOnce for AddDeviceBody {
                             .gap(px(12.))
                             .pt(px(16.))
                             .pb(px(24.))
-                            .children(back)
-                            .children(forward),
+                            .children(back.map(|button| {
+                                button.debug_selector(|| "add-device-action".into())
+                            }))
+                            .children(forward.map(|button| {
+                                button.debug_selector(|| "add-device-action".into())
+                            })),
                     ),
             )
     }
@@ -400,6 +404,7 @@ fn device_row(device: &FoundDevice, pal: Palette) -> impl IntoElement {
         .join(":");
     let row = BaseButton::new(("found-device", address_id))
         .accessibility_label(name.clone())
+        .debug_selector(|| "found-device-row".into())
         .w_full()
         .h(px(DEVICE_ROW_H))
         .justify_between()
@@ -520,4 +525,86 @@ fn hint(text: impl Into<SharedString>, pal: Palette) -> impl IntoElement {
 
 fn cancel_button() -> SheetButton {
     SheetButton::new("ad-cancel", tr!("common.cancel")).on_click(|_, _, cx| send(cx, CancelPairing))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, Bounds, TestAppContext, VisualTestContext, point, size};
+    use openlogi_core::config::Config;
+
+    use super::*;
+    use crate::services::{assets::AssetResolver, i18n::LOCALE_LOCK};
+    use crate::state::Sources;
+    use crate::windows::WindowRegistry;
+
+    fn phase_now(visual: &mut VisualTestContext) -> PairingUi {
+        visual.update(|_, cx| cx.global::<PairingUi>().clone())
+    }
+
+    /// Every phase shows exactly one action, and it sits in the same place in
+    /// the footer whatever the phase, so the move never jumps under the
+    /// pointer as the session advances.
+    #[gpui::test]
+    fn the_phase_action_holds_its_place_in_the_footer(cx: &mut TestAppContext) {
+        let _locale = LOCALE_LOCK.lock().unwrap();
+        rust_i18n::set_locale("en");
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::register_builtin_themes(cx);
+            let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+            let state = cx.new(|_| {
+                AppState::new(Sources::in_memory(
+                    Config::ephemeral(),
+                    &AssetResolver::new(),
+                    commands,
+                ))
+            });
+            AppState::set_global(state, cx);
+            cx.set_global(PairingUi::Idle);
+        });
+        let handle = cx.update(|cx| {
+            open(cx);
+            cx.global::<WindowRegistry>().add_device.unwrap()
+        });
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.simulate_resize(size(px(520.), px(460.)));
+        let viewport = Bounds::new(point(px(0.), px(0.)), size(px(520.), px(460.)));
+
+        let found = vec![
+            FoundDevice {
+                address: [1, 2, 3, 4, 5, 6],
+                name: "MX Master 3S".into(),
+            },
+            FoundDevice {
+                address: [6, 5, 4, 3, 2, 1],
+                name: "MX Keys".into(),
+            },
+        ];
+        let mut anchor = None;
+        for phase in [
+            PairingUi::Idle,
+            PairingUi::Searching,
+            PairingUi::Found(found),
+            PairingUi::Pairing,
+            PairingUi::Paired { slot: 2 },
+            PairingUi::Failed(PairingFailure::Timeout),
+        ] {
+            cx.update(|cx| cx.set_global(phase));
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+            let action = visual.debug_bounds("add-device-action").unwrap();
+            let state = visual.debug_bounds("pairing-state").unwrap();
+            assert!(
+                viewport.contains(&action.origin) && viewport.contains(&action.bottom_right()),
+                "the action fits the window: {action:?}"
+            );
+            assert!(state.bottom() <= action.top());
+            assert_eq!(
+                visual.debug_bounds("found-device-row").is_some(),
+                matches!(phase_now(&mut visual), PairingUi::Found(_)),
+                "found devices are listed exactly while they are the phase"
+            );
+            let corner = (action.right(), action.bottom());
+            assert_eq!(*anchor.get_or_insert(corner), corner, "the action moved");
+        }
+    }
 }
