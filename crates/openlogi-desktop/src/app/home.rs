@@ -53,11 +53,16 @@ const ACTIVE_SLOT_W: f32 = 40.;
 /// Edge of the reserved corner slot for a card's action menu.
 const MENU_SLOT: f32 = 22.;
 
-/// Home title block: the `00 / DEVICES` placard, the title, the
-/// device and connection counts as its lede, and the rule — with the layout
-/// switcher, Settings, and Add Device sitting on the lede's line at the right.
-/// Every line is always present and never wraps, so the block keeps one
-/// height and the gallery under it never shifts.
+/// Home title block: the `00 / DEVICES` placard, the title, the device and
+/// connection counts as its lede, and a rule across the sheet — with the
+/// layout switcher, Settings, and Add Device seated on the lede's line at
+/// the right. Every line is always present and never wraps, so the block
+/// keeps one height and the gallery under it never shifts.
+///
+/// Drawn from the sheet kit's parts rather than [`dsm::title_block`]: that
+/// block has no slot beside its lede, and laying the controls over it would
+/// let them collide with the lede in a narrow window. Here the lede column
+/// gives way (it truncates) and the controls keep their size.
 pub(super) fn home_header(cx: &mut Context<AppView>) -> impl IntoElement {
     let pal = theme::palette(cx);
     let (device_count, connected_count) = AppState::try_read(cx).map_or((0, 0), |state| {
@@ -81,34 +86,52 @@ pub(super) fn home_header(cx: &mut Context<AppView>) -> impl IntoElement {
         tr!("device.connected_count", count => connected_count)
     )
     .into();
-    div()
-        .relative()
+    v_flex()
         .flex_none()
         .w_full()
         .px(SHEET_PAD_X)
         .pt(SHEET_PAD_TOP)
+        .gap(px(4.))
+        .child(dsm::mono_label(
+            format!("00 / {}", tr!("device.devices")),
+            pal,
+        ))
         .child(
-            dsm::title_block(
-                format!("00 / {}", tr!("device.devices")),
-                tr!("device.devices"),
-                Some(lede),
-                pal,
-            )
-            .whitespace_nowrap(),
-        )
-        .child(
-            // Seated on the lede's line: the title block's rule sits 13 px
-            // (12 px of space and the rule itself) under the lede.
             h_flex()
-                .absolute()
-                .right(SHEET_PAD_X)
-                .bottom(px(13.))
-                .items_center()
-                .gap(px(12.))
-                .child(views::device_view_switcher(current_mode, view, pal))
-                .child(settings_button(pal))
-                .child(add_device_button(pal)),
+                .w_full()
+                .items_end()
+                .justify_between()
+                .gap(px(24.))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_title()
+                                .text_color(pal.text_primary)
+                                .child(tr!("device.devices")),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_body()
+                                .text_color(pal.text_muted)
+                                .child(lede),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(views::device_view_switcher(current_mode, view, pal))
+                        .child(settings_button(pal))
+                        .child(add_device_button(pal)),
+                ),
         )
+        .child(div().pt(px(12.)).w_full().child(dsm::rule(pal)))
 }
 
 /// Opacity the lighting colour is painted at over the device image, in both the
