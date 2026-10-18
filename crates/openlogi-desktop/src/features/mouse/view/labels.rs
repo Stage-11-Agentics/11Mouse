@@ -1,30 +1,42 @@
-//! The binding labels beside the mouse render: what each control card says and how it is placed in the side gutter.
+//! The callout labels beside the mouse render: what each control's label says
+//! and how it is placed in the side gutter.
+//!
+//! A label is the name half of an engineering-drawing callout: the button
+//! name in mono uppercase over its binding in the grotesk, with one plain 1 px
+//! line under both that takes the leader's tone. A selected label inverts as a
+//! box; a hovered one takes brackets; the pressed control's label lights its
+//! line and a status square in orange.
 
 use super::super::geometry::LABEL_H;
-use super::super::hotspots::MouseControlId;
-use super::super::leader_lines::{Label, Side};
+use super::super::hotspots::{MouseControlId, Tone};
+use super::super::leader_lines::{Label, Side, leader_color};
 use super::super::thumbwheel::ThumbwheelPreset;
-use crate::features::binding_editor::{GESTURE_BUTTON_ICON, action_icon_path};
 use crate::ui::action::localized_action_label;
-use crate::ui::theme::{self, ACCENT, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, SelectableStyle as _, StatusMark, Typography as _};
 use gpui::{
-    App, ElementId, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
-    svg,
+    App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
-use gpui_component::{Icon, IconName, h_flex};
+use gpui_component::h_flex;
 use openlogi_core::binding::{Action, ButtonId, default_binding};
 
 use super::{LABEL_W, ModelRect, MouseModelView, SIDE_GAP, set_control_hovered};
 
-/// Position a selectable control card at the label's slot in the side gutter.
-/// Selection updates the fixed inspector; labels never own editor overlays.
+/// Room a status square takes in a label's name row, reserved whether or not
+/// it is drawn, so the name never moves when the control is pressed.
+const LIVE_MARK_W: f32 = 6.;
+
+/// Position a selectable callout label at the label's slot in the side
+/// gutter. Selection updates the fixed inspector; labels never own editor
+/// overlays.
 pub(super) fn label_control(
     idx: usize,
     label: Label,
-    binding: BindingLabel,
-    highlighted: bool,
+    binding: SharedString,
+    tone: Tone,
     model: ModelRect,
     selected: bool,
     view: &Entity<MouseModelView>,
@@ -39,7 +51,7 @@ pub(super) fn label_control(
         id: ("label-trigger", idx).into(),
         label,
         binding,
-        highlighted,
+        tone,
         selected,
         view,
     };
@@ -53,76 +65,41 @@ pub(super) fn label_control(
         .child(trigger)
 }
 
-pub(super) struct BindingLabel {
-    text: gpui::SharedString,
-    /// Vendored action-icon asset path (see [`action_icon_path`]) for the
-    /// card's leading glyph. Every constructor currently supplies one; the
-    /// `Option` is the seam for icon-less bindings.
-    icon: Option<&'static str>,
-}
-
-impl BindingLabel {
-    /// The card's value row: the leading action icon, the binding text, and
-    /// the trailing chevron, all tinted with `color`.
-    fn row(self, color: Hsla, pal: theme::Palette) -> gpui::Div {
-        h_flex()
-            .items_center()
-            .gap_2()
-            // Leading action icon (same glyph as the picker rows), tinted with
-            // the value so it tracks the default / set / highlighted state.
-            .when_some(self.icon, |row, path| {
-                row.child(svg().path(path).size_4().flex_none().text_color(color))
-            })
-            .child(
-                // Shrink + ellipsis so a long action name (e.g. "Mission
-                // Control") doesn't push the chevron out of the fixed card.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .text_body()
-                    .text_color(color)
-                    .child(self.text),
-            )
-            .child(
-                Icon::new(IconName::ChevronRight)
-                    .size_3()
-                    .text_color(pal.text_muted),
-            )
-    }
-}
-
 #[derive(IntoElement)]
 struct LabelTrigger {
     id: ElementId,
     label: Label,
-    binding: BindingLabel,
-    highlighted: bool,
+    binding: SharedString,
+    tone: Tone,
     selected: bool,
     view: Entity<MouseModelView>,
 }
 
 impl RenderOnce for LabelTrigger {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let highlighted = self.highlighted || self.selected;
         let selected = self.selected;
         let btn = self.label.id;
         let view = self.view;
         let click_view = view.clone();
         let pal = theme::palette(cx);
-        let binding_color = if highlighted {
-            rgb(ACCENT).into()
-        } else {
-            pal.text_primary
-        };
-        // Always show the action the button actually performs. Default and
-        // customised bindings use the same neutral value colour; only the
-        // actively highlighted control takes the accent.
-        let binding_description = self.binding.text.clone();
+        let live = self.tone == Tone::Live;
+        // Always show the action the button actually performs, in the same
+        // neutral value colour whether it is the default or customised.
+        let binding_description = self.binding.clone();
         let button_name = tr!(self.label.id.translation_key());
-        BaseButton::new(self.id)
+        // The underline continues the leader: dim, ink, or orange. Inverted,
+        // the box itself is the mark and the line melts into it.
+        let rule = if selected {
+            pal.inv_bg
+        } else {
+            leader_color(self.tone, pal)
+        };
+        let (name_color, binding_color) = if selected {
+            (pal.inv_fg, pal.inv_fg)
+        } else {
+            (pal.text_muted, pal.text_primary)
+        };
+        let trigger = BaseButton::new(self.id)
             .selected(selected)
             .accessibility_label(tr!("actions.bind_control", name => button_name.clone()))
             .aria_description(binding_description)
@@ -130,54 +107,52 @@ impl RenderOnce for LabelTrigger {
             .flex()
             .flex_col()
             .items_stretch()
+            .justify_center()
             .w(px(LABEL_W))
             .h(px(LABEL_H))
-            .px_3()
-            .justify_center()
-            .gap_0p5()
-            .rounded(pal.control_radius)
             .border_1()
-            .border_color(if highlighted {
-                rgb(ACCENT).into()
-            } else {
-                pal.border
-            })
-            .bg(if highlighted {
-                pal.control
-            } else {
-                pal.control
-            })
+            .border_color(gpui::transparent_black())
+            .selected_fill(selected, pal)
             .cursor_pointer()
-            .hover(move |s| {
-                s.bg(if highlighted {
-                    pal.control_hover
-                } else {
-                    pal.control_hover
-                })
-            })
-            .focus_visible(move |s| {
-                s.bg(if highlighted {
-                    pal.control_hover
-                } else {
-                    pal.control_hover
-                })
-                .border_color(rgb(ACCENT))
-            })
-            // Button name — the caption (xs / muted), the same size as the
-            // inspector title and category headers it shares the binding flow with.
+            .focus_visible(move |s| s.border_color(pal.ink))
+            .child(
+                h_flex()
+                    .px_2()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_placard()
+                            .text_color(name_color)
+                            .child(SharedString::from(button_name.to_uppercase())),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(LIVE_MARK_W))
+                            .when(live, |slot| {
+                                slot.child(dsm::status_square(StatusMark::Live, pal))
+                            }),
+                    ),
+            )
+            // Current binding: the value, the same size as the action rows it
+            // edits. Shrink and ellipsize so a long action name stays inside.
             .child(
                 div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child(button_name),
-            )
-            // Current binding — the value (sm), the same size as the action rows
-            // it edits.
-            .child(
-                self.binding
-                    .row(binding_color, pal)
+                    .px_2()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .text_body()
+                    .text_color(binding_color)
+                    .child(self.binding)
                     .debug_selector(move || format!("label-value-row-{btn:?}")),
             )
+            .child(div().mt_1().w_full().h(px(1.)).flex_none().bg(rule))
             .on_click(move |_event, _window, cx| {
                 click_view.update(cx, |this, cx| {
                     this.select(btn);
@@ -186,24 +161,22 @@ impl RenderOnce for LabelTrigger {
             })
             .on_hover(move |hovered, _window, cx| {
                 set_control_hovered(&view, btn, *hovered, cx);
-            })
+            });
+        dsm::bracketed(format!("callout-label:{btn:?}"), pal, trigger)
     }
 }
 
-/// The label card's text and icon for one control.
+/// What a control's callout label says it does.
 pub(super) fn binding_label_for_control(
     control: MouseControlId,
     bindings: &std::collections::BTreeMap<ButtonId, Action>,
     gesture_buttons: &[ButtonId],
-) -> BindingLabel {
+) -> SharedString {
     if control
         .button()
         .is_some_and(|button| gesture_buttons.contains(&button))
     {
-        return BindingLabel {
-            text: tr!("actions.five_directions"),
-            icon: Some(GESTURE_BUTTON_ICON),
-        };
+        return tr!("actions.five_directions");
     }
 
     match control {
@@ -212,10 +185,7 @@ pub(super) fn binding_label_for_control(
                 .get(&button)
                 .cloned()
                 .unwrap_or_else(|| default_binding(button));
-            BindingLabel {
-                text: localized_action_label(&action),
-                icon: Some(action_icon_path(&action)),
-            }
+            localized_action_label(&action)
         }
         MouseControlId::ThumbwheelRotation => {
             let backward = bindings
@@ -226,17 +196,10 @@ pub(super) fn binding_label_for_control(
                 .get(&ButtonId::ThumbwheelScrollUp)
                 .cloned()
                 .unwrap_or_else(|| default_binding(ButtonId::ThumbwheelScrollUp));
-            if let Some(preset) = ThumbwheelPreset::recognize(&backward, &forward) {
-                BindingLabel {
-                    text: tr!(preset.translation_key()),
-                    icon: Some(preset.icon()),
-                }
-            } else {
-                BindingLabel {
-                    text: tr!("common.custom"),
-                    icon: Some("action-icons/chevrons-right.svg"),
-                }
-            }
+            ThumbwheelPreset::recognize(&backward, &forward).map_or_else(
+                || tr!("common.custom"),
+                |preset| tr!(preset.translation_key()),
+            )
         }
     }
 }
