@@ -1,3 +1,7 @@
+*.png
+cfg/
+openlogi-desktop-preview
 openlogi-overlay-preview
 preview.log
-*.png
+shots/
+windows

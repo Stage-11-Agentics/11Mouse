@@ -14,8 +14,8 @@
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
-use objc2_foundation::{NSData, NSString};
+use objc2_app_kit::{NSFont, NSFontAttributeName, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
+use objc2_foundation::{NSAttributedString, NSAttributedStringKey, NSData, NSDictionary, NSString};
 
 /// `NSVariableStatusItemLength` — a status item sized to its content.
 const VARIABLE_LENGTH: f64 = -1.0;
@@ -64,6 +64,42 @@ pub(crate) fn new_action_item(
     // NSMenuItem keeps only a weak reference, so the caller retains `target`
     // (see the doc comment) — there is no dangling-target window.
     unsafe { item.setTarget(Some(target)) };
+    item
+}
+
+/// The mono face the menu's placard is set in: Datasheet Mono's label face,
+/// the one the overlay's ring readout and the GUI's labels use. Falls back to
+/// the system menu font when it is not installed.
+const PLACARD_FONT: &str = "JetBrains Mono";
+const PLACARD_SIZE: f64 = 11.0;
+
+/// A disabled placard row at the top of the menu — `OPENLOGI 0.8.7 · STAGE 11`
+/// in mono uppercase — the datasheet's title block, as far as `NSMenu` allows
+/// one. The item takes no action and no key equivalent.
+pub(crate) fn new_placard_item(mtm: MainThreadMarker, title: &str) -> Retained<NSMenuItem> {
+    let title = NSString::from_str(&title.to_uppercase());
+    // SAFETY: `initWithTitle:action:keyEquivalent:` is NSMenuItem's designated
+    // initializer; both strings outlive the call and there is no action.
+    let item = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &title,
+            None,
+            &NSString::from_str(""),
+        )
+    };
+    if let Some(font) = NSFont::fontWithName_size(&NSString::from_str(PLACARD_FONT), PLACARD_SIZE) {
+        // SAFETY: AppKit exports the attribute name as an immutable
+        // process-lifetime constant.
+        let key: &NSAttributedStringKey = unsafe { NSFontAttributeName };
+        let font: &AnyObject = &font;
+        let attributes = NSDictionary::from_slices(&[key], &[font]);
+        // SAFETY: the one attribute is a font under the font key, which is
+        // exactly the pairing `NSAttributedString` documents.
+        let attributed = unsafe { NSAttributedString::new_with_attributes(&title, &attributes) };
+        item.setAttributedTitle(Some(&attributed));
+    }
+    item.setEnabled(false);
     item
 }
 

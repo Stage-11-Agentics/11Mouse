@@ -69,6 +69,9 @@ thread_local! {
 /// The menu-bar glyph for `icon`: a monochrome template the system tints for
 /// the current menu bar, not the app icon itself — which is why these are
 /// hand-drawn silhouettes rather than renders of the Icon Composer documents.
+/// The OpenLogi glyph is the Datasheet Mono mark: the Actions Ring keypad,
+/// eight filled cells around an outlined centre (the fork's
+/// `fork/preview/tray_glyph.swift` draws it).
 const fn glyph(icon: AppIcon) -> &'static [u8] {
     match icon {
         AppIcon::Openlogi => include_bytes!("../assets/tray-icon@2x.png"),
@@ -442,6 +445,15 @@ fn install_status_item(
 /// for both the install and a [`relocalize`] rebuild, so the two cannot drift.
 fn build_menu(mtm: MainThreadMarker, target: &MenuTarget) -> Retained<objc2_app_kit::NSMenu> {
     let menu = status_item::new_menu(mtm);
+
+    // The title block: a mono placard naming the build, as a datasheet's
+    // corner stamp does. Disabled, so it reads as a label, not a command.
+    let placard = status_item::new_placard_item(
+        mtm,
+        concat!("OpenLogi ", env!("CARGO_PKG_VERSION"), " \u{b7} Stage 11"),
+    );
+    menu.addItem(&placard);
+    status_item::add_separator(&menu, mtm);
 
     let show = status_item::new_action_item(
         mtm,
