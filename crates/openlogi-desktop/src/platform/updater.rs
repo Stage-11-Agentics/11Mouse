@@ -72,9 +72,22 @@ pub fn new_entity(cx: &mut App) -> Entity<Updater> {
 /// The embedded minisign public key, trimmed, or `None` when the build did not
 /// bake one in.
 fn minisign_public_key() -> Option<&'static str> {
-    MINISIGN_PUBLIC_KEY
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
+    usable_key(MINISIGN_PUBLIC_KEY)
+}
+
+/// A baked-in key, trimmed; an absent, empty or whitespace-only value is no
+/// key at all.
+fn usable_key(raw: Option<&'static str>) -> Option<&'static str> {
+    raw.map(str::trim).filter(|key| !key.is_empty())
+}
+
+/// Whether this is a fork build: no minisign key was baked in, so the updater
+/// fails closed and the build can never install an update. Upstream release
+/// builds embed the key; a Stage 11 fork is rebuilt from its branch and
+/// re-sealed instead. Settings → Updates words itself by this.
+#[must_use]
+pub fn is_fork_build() -> bool {
+    minisign_public_key().is_none()
 }
 
 fn release_arch() -> &'static str {
@@ -123,4 +136,19 @@ pub fn install(cx: &mut App, settings: &AppSettings) {
 /// The shared updater entity, if [`install`] has run.
 pub fn shared(cx: &App) -> Option<Entity<Updater>> {
     cx.try_global::<SharedUpdater>().map(|g| g.0.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::usable_key;
+
+    /// Only a real key makes an upstream build; every shape of "no key" is a
+    /// fork build, including a release variable set to whitespace.
+    #[test]
+    fn only_a_non_blank_key_counts_as_embedded() {
+        assert_eq!(usable_key(None), None);
+        assert_eq!(usable_key(Some("")), None);
+        assert_eq!(usable_key(Some("  \n")), None);
+        assert_eq!(usable_key(Some(" RWQkey \n")), Some("RWQkey"));
+    }
 }
