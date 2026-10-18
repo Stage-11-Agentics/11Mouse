@@ -27,8 +27,8 @@ use std::sync::Arc;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, Hsla,
     InteractiveElement, IntoElement, ParentElement, PathBuilder, Render, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, hsla,
-    point, prelude::FluentBuilder as _, px, rgb, svg,
+    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div,
+    point, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_component::{Selectable as _, h_flex, input::InputState, v_flex};
 use openlogi_core::binding::{Action, WorkflowStep};
@@ -40,14 +40,14 @@ use super::editors::{
 use crate::app::{glow_canvas, keyboard_glow};
 use crate::features::binding_editor::{
     PickFn, action_icon_path, action_rows, compact_panel, divider, editor_scroll_list,
-    editor_section,
+    editor_section, row_glyph, selected_mark,
 };
 use crate::features::mouse::geometry::asset_dimensions_for_png;
 use crate::services::assets::{GlowGeometry, ResolvedAsset};
 use crate::state::{AppState, StateEvent};
 use crate::ui::action::localized_action_label;
 use crate::ui::components::MenuRow;
-use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
+use crate::ui::theme::{self, Palette, Typography as _};
 use gpui::ease_in_out;
 use gpui::{Animation, AnimationExt, img};
 
@@ -85,7 +85,8 @@ const KEY_CALLOUT_TOP_UPPER: f32 = 4.;
 const KEY_CALLOUT_TOP_LOWER: f32 = 50.;
 const KEY_TARGET_W: f32 = 30.;
 const KEY_TARGET_H: f32 = 30.;
-const KEY_HOTSPOT_DOT: f32 = 12.;
+/// Edge of the square terminus drawn on a lit key, as on the mouse diagram.
+const KEY_HOTSPOT_DOT: f32 = 8.;
 
 /// The function-row remapper view.
 pub struct FunctionRowView {
@@ -442,6 +443,7 @@ impl RenderOnce for KeyboardPane {
                 selected,
                 hovered,
                 (img_w, img_h),
+                pal,
             ))
             .children({
                 let count = self.slots.len();
@@ -467,7 +469,7 @@ impl RenderOnce for KeyboardPane {
                     .h(px(img_h))
                     .children(self.slots.into_iter().map(|slot| {
                     let highlighted = key_is_highlighted(slot.idx, selected, hovered);
-                    key_click_target(slot, highlighted, (img_w, img_h), &view_clone)
+                    key_click_target(slot, highlighted, (img_w, img_h), &view_clone, pal)
                 })),
             )
     }
@@ -506,35 +508,17 @@ impl RenderOnce for KeyCallout {
             .justify_center()
             .items_center()
             .gap(px(1.))
-            .rounded_md()
+            // Lit (hovered or selected) is an ink edge, never orange: orange
+            // is only for something live.
             .border_1()
-            .border_color(if highlighted {
-                rgb(ACCENT).into()
-            } else {
-                pal.border
-            })
-            .bg(if highlighted {
-                pal.control
-            } else {
-                pal.control
-            })
+            .border_color(if highlighted { pal.ink } else { pal.border })
+            .bg(pal.control)
             .cursor_pointer()
-            .hover(move |s| {
-                s.bg(if highlighted {
-                    pal.control_hover
-                } else {
-                    pal.control_hover
-                })
-            })
             .child(
                 div()
                     .text_caption()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if highlighted {
-                        rgb(ACCENT).into()
-                    } else {
-                        pal.text_primary
-                    })
+                    .text_color(pal.text_primary)
                     .child(self.slot.label),
             )
             .child(
@@ -544,13 +528,13 @@ impl RenderOnce for KeyCallout {
                     .gap(px(2.))
                     .max_w(px(KEY_CALLOUT_W - 8.))
                     .when_some(binding_icon, |row, icon| {
-                        row.child(svg().path(icon).size(px(9.)).flex_none().text_color(
-                            if highlighted {
-                                rgb(ACCENT).into()
-                            } else {
-                                pal.text_muted
-                            },
-                        ))
+                        row.child(
+                            svg()
+                                .path(icon)
+                                .size(px(9.))
+                                .flex_none()
+                                .text_color(pal.text_muted),
+                        )
                     })
                     .child(
                         div()
@@ -559,11 +543,7 @@ impl RenderOnce for KeyCallout {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_caption()
-                            .text_color(if highlighted {
-                                rgb(ACCENT).into()
-                            } else {
-                                pal.text_muted
-                            })
+                            .text_color(pal.text_muted)
                             .child(binding),
                     ),
             )
@@ -578,12 +558,13 @@ impl RenderOnce for KeyCallout {
 }
 
 /// One invisible click-target over a function key. Selecting it opens the
-/// panel; hover/selection draws only a subtle keycap ring on the photo.
+/// panel; hover/selection draws only a square terminus on the photo.
 fn key_click_target(
     slot: KeySlot,
     highlighted: bool,
     (img_w, img_h): (f32, f32),
     view: &Entity<FunctionRowView>,
+    pal: Palette,
 ) -> impl IntoElement {
     let idx = slot.idx;
     let x_frac = slot.x_frac;
@@ -605,23 +586,15 @@ fn key_click_target(
         .justify_center()
         .cursor_pointer()
         .when(highlighted, |el| {
+            // A lit key is the inverted square terminus of the mouse
+            // diagram's callouts: the sheet colour edged in ink.
             el.child(
                 div()
-                    .w_full()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    // A live key is a square orange terminus, as on the mouse
-                    // diagram's callouts; the halo is the same orange, faint.
-                    .child(
-                        div()
-                            .w(px(KEY_HOTSPOT_DOT))
-                            .h(px(KEY_HOTSPOT_DOT))
-                            .bg(gpui::Hsla::from(rgb(ACCENT))),
-                    )
+                    .flex_none()
+                    .size(px(KEY_HOTSPOT_DOT))
                     .border_1()
-                    .border_color(gpui::Hsla::from(rgb(ACCENT)).opacity(0.35)),
+                    .border_color(pal.inv_bg)
+                    .bg(pal.inv_fg),
             )
         })
         .on_hover(move |hovered, _window, cx| {
@@ -645,6 +618,7 @@ fn keyboard_leader_canvas(
     selected: Option<usize>,
     hovered: Option<usize>,
     (img_w, img_h): (f32, f32),
+    pal: Palette,
 ) -> impl IntoElement {
     let guides: Vec<(usize, f32, f32)> =
         slots.iter().map(|s| (s.idx, s.x_frac, s.y_frac)).collect();
@@ -652,7 +626,15 @@ fn keyboard_leader_canvas(
         move |_bounds, _, _| (guides, selected, hovered),
         move |bounds, payload, window, _app| {
             let (guides, selected, hovered) = payload;
-            paint_keyboard_leaders(bounds, guides, selected, hovered, (img_w, img_h), window);
+            paint_keyboard_leaders(
+                bounds,
+                guides,
+                selected,
+                hovered,
+                (img_w, img_h),
+                pal,
+                window,
+            );
         },
     )
     .absolute()
@@ -667,6 +649,7 @@ fn paint_keyboard_leaders(
     selected: Option<usize>,
     hovered: Option<usize>,
     (img_w, img_h): (f32, f32),
+    pal: Palette,
     window: &mut Window,
 ) {
     let count = guides.len();
@@ -680,16 +663,13 @@ fn paint_keyboard_leaders(
         let elbow = bounds.origin + point(px(callout_x), px(CALLOUT_BAND_H - 14.));
         let end = bounds.origin + point(px(key_x), px(key_y));
 
-        let mut path = PathBuilder::stroke(if highlighted { px(2.) } else { px(1.) });
+        // Every leader is 1 px: dim at rest, ink while its key is lit.
+        let mut path = PathBuilder::stroke(px(1.));
         path.move_to(start);
         path.line_to(elbow);
         path.line_to(end);
         if let Ok(path) = path.build() {
-            if highlighted {
-                window.paint_path(path, rgb(ACCENT));
-            } else {
-                window.paint_path(path, hsla(0., 0., 0.55, 0.35));
-            }
+            window.paint_path(path, if highlighted { pal.ink } else { pal.text_dim });
         }
     }
 }
@@ -869,22 +849,10 @@ fn panel_action_rows(
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    svg()
-                                        .path(*icon_path)
-                                        .size_4()
-                                        .flex_none()
-                                        .text_color(pal.text_muted),
-                                )
+                                .child(row_glyph(*icon_path, selected, *pal))
                                 .child(div().child((*label).to_string())),
                         )
-                        .when(selected, |s| {
-                            s.child(
-                                gpui_component::Icon::new(gpui_component::IconName::Check)
-                                    .size_3()
-                                    .text_color(rgb(ACCENT)),
-                            )
-                        })
+                        .when(selected, |s| s.child(selected_mark(*pal)))
                         .on_click(move |_ev, _window, cx| {
                             view.update(cx, |v, vcx| v.open_editor(kind, vcx));
                         })
@@ -908,7 +876,6 @@ fn image_or_fallback(
         Some(_) | None => div()
             .w(px(img_w))
             .h(px(160.))
-            .rounded_md()
             .border_1()
             .border_color(pal.border)
             .bg(pal.panel)
