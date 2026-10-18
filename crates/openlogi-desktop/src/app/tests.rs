@@ -132,7 +132,7 @@ fn connection_icon_matches_route() {
     );
 }
 
-fn record(kind: DeviceKind, capabilities: Option<Capabilities>) -> DeviceRecord {
+pub(super) fn record(kind: DeviceKind, capabilities: Option<Capabilities>) -> DeviceRecord {
     DeviceRecord {
         config_key: "test".to_string(),
         canonical_key: None,

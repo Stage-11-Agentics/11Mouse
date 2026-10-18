@@ -738,3 +738,104 @@ pub(super) fn device_empty_state(cx: &App) -> Div {
     .w_full()
     .min_h_0()
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Context, Render, TestAppContext};
+    use openlogi_core::device::{BatteryInfo, BatteryLevel, BatteryStatus};
+
+    use super::*;
+    use crate::app::tests::record;
+
+    /// Debug selectors for the cards under test (they must be `'static`).
+    const CARDS: [&str; 4] = ["card-0", "card-1", "card-2", "card-3"];
+
+    struct CardsHarness {
+        cards: Vec<(DeviceRecord, CardMarks)>,
+    }
+
+    impl Render for CardsHarness {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pal = theme::palette(cx);
+            h_flex()
+                .items_start()
+                .gap_4()
+                .children(self.cards.iter().zip(CARDS).map(|((record, marks), name)| {
+                    div()
+                        .w(px(320.))
+                        .debug_selector(move || name.to_string())
+                        .child(device_card(
+                            record,
+                            *marks,
+                            None,
+                            false,
+                            LightSettings::default(),
+                            pal,
+                        ))
+                }))
+        }
+    }
+
+    /// Nothing jumps: the active rule, the `ACTIVE` word, `UNMANAGED`, a
+    /// renamed device's model, a missing battery, and the menu slot are all
+    /// reserved, so every card in the gallery has exactly one shape.
+    #[gpui::test]
+    fn every_gallery_card_keeps_one_shape(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut plain = record(DeviceKind::Mouse, None);
+        plain.battery = Some(BatteryInfo {
+            percentage: 84,
+            level: BatteryLevel::Good,
+            status: BatteryStatus::Discharging,
+        });
+        let mut offline = record(DeviceKind::Keyboard, None);
+        offline.online = false;
+        offline.persistent = false;
+        let mut renamed = record(DeviceKind::Trackball, None);
+        renamed.display_name = "Desk trackball".to_string();
+        renamed.battery = Some(BatteryInfo {
+            percentage: 0,
+            level: BatteryLevel::Unknown,
+            status: BatteryStatus::Charging,
+        });
+        let camera = record(DeviceKind::Camera, None);
+        let cards = vec![
+            (
+                plain,
+                CardMarks {
+                    active: true,
+                    managed: true,
+                },
+            ),
+            (
+                offline,
+                CardMarks {
+                    active: false,
+                    managed: false,
+                },
+            ),
+            (
+                renamed,
+                CardMarks {
+                    active: false,
+                    managed: true,
+                },
+            ),
+            (
+                camera,
+                CardMarks {
+                    active: true,
+                    managed: false,
+                },
+            ),
+        ];
+        let (_, cx) = cx.add_window_view(move |_, _| CardsHarness { cards });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let first = cx.debug_bounds(CARDS[0]).expect("first card painted");
+        for name in &CARDS[1..] {
+            let card = cx.debug_bounds(name).expect("card painted");
+            assert_eq!(card.size, first.size, "{name} differs from the first card");
+        }
+    }
+}
