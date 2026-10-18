@@ -17,9 +17,7 @@
 
 #[cfg(test)]
 use gpui::rgb;
-use gpui::{
-    App, FontFeatures, FontWeight, Hsla, Pixels, Rems, Rgba, Styled, Window, px, rems,
-};
+use gpui::{App, FontFeatures, FontWeight, Hsla, Pixels, Rems, Rgba, Styled, Window, px, rems};
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
 use openlogi_core::config::{Appearance, UiScale};
 use std::sync::Arc;
@@ -89,10 +87,9 @@ impl ContentWidth {
 /// - `SCREEN_PAD` — the inset around a detail-tab body. Uniform across tabs so
 ///   the content's start doesn't shift when switching tabs (the pointer tab's
 ///   two-column grid is sized against this exact value; see its card min-width).
-/// - `CARD_PAD` / `CARD_GAP` — a zone block's inner inset and its label-to-content
-///   gap, so every [`PanelCard`](crate::ui::components::PanelCard) reads the same.
+/// - `CARD_GAP` — a zone block's label-to-content gap, so every
+///   [`PanelCard`](crate::ui::components::PanelCard) reads the same.
 pub const SCREEN_PAD: DynamicSpacing = DynamicSpacing::Base20;
-pub const CARD_PAD: DynamicSpacing = DynamicSpacing::Base16;
 pub const CARD_GAP: DynamicSpacing = DynamicSpacing::Base12;
 
 /// Apple HIG / WCAG minimum contrast for normal text up to 17pt.
@@ -131,8 +128,6 @@ pub enum StatusMark {
 /// provide the spec values for those roles.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
-    /// The light (print on paper) variant is active.
-    pub light: bool,
     /// Window and page background: the sheet.
     pub page: Hsla,
     /// A card or panel surface. Under Datasheet Mono it is the sheet itself;
@@ -264,7 +259,6 @@ pub fn palette(cx: &App) -> Palette {
     let t = cx.theme();
     let ink = t.foreground;
     Palette {
-        light: !t.mode.is_dark(),
         page: t.background,
         panel: t.group_box,
         sidebar: t.sidebar,
@@ -275,7 +269,9 @@ pub fn palette(cx: &App) -> Palette {
         rule_soft: t.table_row_border,
         text_primary: t.foreground,
         text_muted: t.muted_foreground,
-        text_dim: t.foreground.opacity(if t.mode.is_dark() { 0.46 } else { 0.5 }),
+        text_dim: t
+            .foreground
+            .opacity(if t.mode.is_dark() { 0.46 } else { 0.5 }),
         ink,
         inv_bg: ink,
         inv_fg: t.background,
@@ -695,7 +691,11 @@ mod tests {
                 (OPENLOGI_DARK, ThemeMode::Dark),
                 ("Catppuccin Mocha", ThemeMode::Dark),
             ] {
-                let config = ThemeRegistry::global(cx).themes().get(name).cloned().unwrap();
+                let config = ThemeRegistry::global(cx)
+                    .themes()
+                    .get(name)
+                    .cloned()
+                    .unwrap();
                 {
                     let theme = Theme::global_mut(cx);
                     if mode.is_dark() {

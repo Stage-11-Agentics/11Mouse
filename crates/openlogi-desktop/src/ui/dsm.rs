@@ -9,9 +9,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
-    px,
+    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{h_flex, v_flex};
@@ -28,6 +27,9 @@ const BRACKET_STROKE: f32 = 1.5;
 const STATUS_SQUARE: f32 = 6.0;
 /// Edge of the lettered square that heads a zone.
 const ZONE_SQUARE: f32 = 16.0;
+
+/// A segmented control's pick handler, shared by its cells.
+type PickHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// A 1 px section rule across its container.
 pub fn rule(pal: Palette) -> Div {
@@ -133,7 +135,12 @@ pub fn title_block(
         .w_full()
         .gap(px(4.))
         .child(mono_label(placard, pal))
-        .child(div().text_title().text_color(pal.text_primary).child(title.into()))
+        .child(
+            div()
+                .text_title()
+                .text_color(pal.text_primary)
+                .child(title.into()),
+        )
         .when_some(lede, |block, lede| {
             block.child(div().text_body().text_color(pal.text_muted).child(lede))
         })
@@ -204,36 +211,41 @@ pub fn segmented(
     pal: Palette,
 ) -> Div {
     let id: SharedString = id.into();
-    let on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new(on_pick);
+    let on_pick: PickHandler = Rc::new(on_pick);
     h_flex()
         .flex_none()
         .items_stretch()
-        .children(cells.into_iter().enumerate().map(|(index, (label, selected))| {
-            let on_pick = on_pick.clone();
-            let group = SharedString::from(format!("segment:{id}:{index}"));
-            let cell = BaseButton::new((id.clone(), index))
-                .accessibility_label(label.clone())
-                .aria_selected(selected)
-                .selected(selected)
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(cell_w)
-                .h(px(theme::CONTROL_H))
-                .border_t_1()
-                .border_b_1()
-                .border_r_1()
-                .when(index == 0, gpui::Styled::border_l_1)
-                .border_color(pal.border)
-                .bg(pal.page)
-                .text_placard()
-                .text_color(pal.text_primary)
-                .selected_fill(selected, pal)
-                .cursor_pointer()
-                .child(uppercase(label))
-                .on_click(move |_, window, cx| on_pick(index, window, cx));
-            bracketed(group, pal, cell)
-        }))
+        .children(
+            cells
+                .into_iter()
+                .enumerate()
+                .map(|(index, (label, selected))| {
+                    let on_pick = on_pick.clone();
+                    let group = SharedString::from(format!("segment:{id}:{index}"));
+                    let cell = BaseButton::new((id.clone(), index))
+                        .accessibility_label(label.clone())
+                        .aria_selected(selected)
+                        .selected(selected)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(cell_w)
+                        .h(px(theme::CONTROL_H))
+                        .border_t_1()
+                        .border_b_1()
+                        .border_r_1()
+                        .when(index == 0, gpui::Styled::border_l_1)
+                        .border_color(pal.border)
+                        .bg(pal.page)
+                        .text_placard()
+                        .text_color(pal.text_primary)
+                        .selected_fill(selected, pal)
+                        .cursor_pointer()
+                        .child(uppercase(label))
+                        .on_click(move |_, window, cx| on_pick(index, window, cx));
+                    bracketed(group, pal, cell)
+                }),
+        )
 }
 
 /// A ruled settings row: label and help on the left, the control right-aligned,
@@ -267,12 +279,8 @@ pub fn sheet_row(
                                 .child(label.into()),
                         )
                         .when_some(help, |column, help| {
-                            column.child(
-                                div()
-                                    .text_caption()
-                                    .text_color(pal.text_muted)
-                                    .child(help),
-                            )
+                            column
+                                .child(div().text_caption().text_color(pal.text_muted).child(help))
                         }),
                 )
                 .child(div().flex_none().child(control)),
@@ -307,12 +315,8 @@ pub fn sheet_row_stacked(
                                 .child(label.into()),
                         )
                         .when_some(help, |column, help| {
-                            column.child(
-                                div()
-                                    .text_caption()
-                                    .text_color(pal.text_muted)
-                                    .child(help),
-                            )
+                            column
+                                .child(div().text_caption().text_color(pal.text_muted).child(help))
                         }),
                 )
                 .child(div().w_full().child(control)),
@@ -322,11 +326,7 @@ pub fn sheet_row_stacked(
 
 /// A row of a ruled table of facts: a mono uppercase key on the left, the
 /// value on the right, a hairline under it.
-pub fn fact_row(
-    key: impl Into<SharedString>,
-    value: impl IntoElement,
-    pal: Palette,
-) -> Div {
+pub fn fact_row(key: impl Into<SharedString>, value: impl IntoElement, pal: Palette) -> Div {
     v_flex()
         .w_full()
         .child(
@@ -349,38 +349,7 @@ pub fn fact_row(
         .child(rule_soft(pal))
 }
 
-/// A meter: a row of small square cells. Filled cells in ink, the live one in
-/// orange, the rest outlined. A level meter of 16, a readiness meter of 3.
-pub fn meter(count: usize, filled: usize, live: Option<usize>, cell: Pixels, pal: Palette) -> Div {
-    h_flex()
-        .flex_none()
-        .items_center()
-        .gap(px(2.))
-        .children((0..count).map(|index| {
-            let square = div().flex_none().size(cell);
-            if live == Some(index) {
-                square.bg(theme::accent())
-            } else if index < filled {
-                square.bg(pal.ink)
-            } else {
-                square.border_1().border_color(pal.text_dim)
-            }
-        }))
-}
-
 /// A boxed element: the plain 1 px edge every ruled surface shares.
 pub fn edged(inner: impl IntoElement, pal: Palette) -> Div {
     div().border_1().border_color(pal.border).child(inner)
-}
-
-/// Build an [`AnyElement`] list from a status word pair for callers that keep
-/// a fixed row count: an absent value is drawn as `—` rather than removing
-/// the row, so nothing jumps.
-pub fn dash_if_none(value: Option<SharedString>) -> SharedString {
-    value.unwrap_or_else(|| "—".into())
-}
-
-/// Wrap any element so it can be passed where an [`AnyElement`] is wanted.
-pub fn any(element: impl IntoElement) -> AnyElement {
-    element.into_any_element()
 }

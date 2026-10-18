@@ -16,8 +16,6 @@ const BASE_REM_SIZE_IN_PX: f32 = 16.;
 pub enum DynamicSpacing {
     /// 12 px at standard scale.
     Base12,
-    /// 16 px at standard scale.
-    Base16,
     /// 20 px at standard scale.
     Base20,
 }
@@ -32,7 +30,6 @@ impl DynamicSpacing {
     const fn base_pixels(self) -> f32 {
         match self {
             Self::Base12 => 12.,
-            Self::Base16 => 16.,
             Self::Base20 => 20.,
         }
     }
@@ -46,11 +43,7 @@ mod tests {
 
     #[test]
     fn tokens_preserve_their_baseline_pixel_values() {
-        let cases = [
-            (DynamicSpacing::Base12, 12.),
-            (DynamicSpacing::Base16, 16.),
-            (DynamicSpacing::Base20, 20.),
-        ];
+        let cases = [(DynamicSpacing::Base12, 12.), (DynamicSpacing::Base20, 20.)];
 
         for (spacing, expected) in cases {
             assert_eq!(

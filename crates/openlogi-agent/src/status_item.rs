@@ -14,7 +14,9 @@
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSFont, NSFontAttributeName, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
+use objc2_app_kit::{
+    NSFont, NSFontAttributeName, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
+};
 use objc2_foundation::{NSAttributedString, NSAttributedStringKey, NSData, NSDictionary, NSString};
 
 /// `NSVariableStatusItemLength` — a status item sized to its content.
@@ -93,10 +95,11 @@ pub(crate) fn new_placard_item(mtm: MainThreadMarker, title: &str) -> Retained<N
         // process-lifetime constant.
         let key: &NSAttributedStringKey = unsafe { NSFontAttributeName };
         let font: &AnyObject = &font;
-        let attributes = NSDictionary::from_slices(&[key], &[font]);
+        let font_attribute = NSDictionary::from_slices(&[key], &[font]);
         // SAFETY: the one attribute is a font under the font key, which is
         // exactly the pairing `NSAttributedString` documents.
-        let attributed = unsafe { NSAttributedString::new_with_attributes(&title, &attributes) };
+        let attributed =
+            unsafe { NSAttributedString::new_with_attributes(&title, &font_attribute) };
         item.setAttributedTitle(Some(&attributed));
     }
     item.setEnabled(false);

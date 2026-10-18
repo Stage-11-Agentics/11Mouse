@@ -157,9 +157,7 @@ fn accessibility_status(pal: Palette) -> impl IntoElement {
         .cursor_pointer()
         .hover(|style| style.text_color(pal.text_muted))
         .focus_visible(|style| style.text_color(pal.text_muted))
-        .child(
-            crate::ui::dsm::status_square(theme::StatusMark::Live, pal),
-        )
+        .child(crate::ui::dsm::status_square(theme::StatusMark::Live, pal))
         .child(div().child(tr!("permissions.accessibility_not_granted_click_to_grant")))
         .on_click(|_, _, cx| super::request_accessibility(cx))
 }

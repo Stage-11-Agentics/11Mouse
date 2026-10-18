@@ -188,11 +188,7 @@ impl RenderOnce for Toggle {
                 row.min_w(width).justify_center()
             })
             .when_some(self.icon, |row, icon| row.child(Icon::new(icon).size_3()))
-            .child(dsm::bracketed(
-                format!("toggle:{:?}", self.id),
-                pal,
-                toggle,
-            ))
+            .child(dsm::bracketed(format!("toggle:{:?}", self.id), pal, toggle))
             .child(
                 div()
                     .flex_none()
