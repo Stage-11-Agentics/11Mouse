@@ -5,20 +5,25 @@
 //! [`AppSettings::update_prompt_seen`](openlogi_core::config::AppSettings) —
 //! is how a user opts in on first launch. Either choice marks the prompt seen
 //! so it never reappears; "Enable" also runs one check immediately.
+//!
+//! Drawn as a small sheet: a title block, the description, and the two
+//! answers under a rule, Enable the inverted primary.
 
-use crate::ui::theme::Typography as _;
 use gpui::{
     App, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement as _, Render, Size,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{button::ButtonVariants as _, h_flex, scroll::ScrollableElement as _, v_flex};
+use gpui_component::{h_flex, scroll::ScrollableElement as _, v_flex};
 use gpui_updater::Updater;
 
 use crate::app::menu::{CloseWindow, Minimize, Zoom};
 use crate::state::AppState;
-use crate::ui::components::control_button;
-use crate::ui::theme;
-use crate::windows::{self, AuxWindow};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Typography as _};
+use crate::windows::{self, AuxWindow, SheetButton};
+
+/// Side padding of the sheet and its footer.
+const PAD_X: f32 = 32.;
 
 /// Standalone first-run update-consent window root view.
 pub struct UpdateConsentView {
@@ -77,8 +82,8 @@ impl Render for UpdateConsentView {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             // Linux only: a client-side titlebar at the top of the window; the
-            // centred content sits in the flex-column below it. macOS / Windows
-            // keep their native titlebar.
+            // sheet sits in the flex-column below it. macOS / Windows keep
+            // their native titlebar.
             .when(cfg!(target_os = "linux"), |this| {
                 this.child(windows::aux_title_bar(tr!("app.openlogi"), cx))
             })
@@ -92,20 +97,19 @@ impl Render for UpdateConsentView {
                     .child(
                         v_flex()
                             .w_full()
-                            .items_center()
-                            .gap_4()
-                            .p_6()
+                            .gap(px(16.))
+                            .px(px(PAD_X))
+                            .pt(px(24.))
+                            .pb(px(16.))
+                            .child(dsm::title_block(
+                                tr!("updates.consent_placard"),
+                                tr!("updates.check_for_updates_consent_title"),
+                                None,
+                                pal,
+                            ))
                             .child(
                                 div()
-                                    .text_heading()
-                                    .text_center()
-                                    .child(tr!("updates.check_for_updates_consent_title")),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(320.))
                                     .text_body()
-                                    .text_center()
                                     .text_color(pal.text_muted)
                                     .debug_selector(|| "update-consent-description".into())
                                     .child(tr!("updates.update_consent_description")),
@@ -115,27 +119,33 @@ impl Render for UpdateConsentView {
             // Keep both answers outside the scroller: translations and larger
             // interface scales must not push consent controls out of reach.
             .child(
-                h_flex()
+                v_flex()
                     .flex_shrink_0()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap_3()
-                    .px_6()
-                    .pb_6()
-                    .pt_2()
+                    .w_full()
+                    .px(px(PAD_X))
+                    .child(dsm::rule(pal))
                     .child(
-                        control_button("update-consent-decline")
-                            .outline()
-                            .label(tr!("common.not_now"))
-                            .debug_selector(|| "update-consent-decline".into())
-                            .on_click(|_, window, cx| answer(false, window, cx)),
-                    )
-                    .child(
-                        control_button("update-consent-accept")
-                            .primary()
-                            .label(tr!("common.enable"))
-                            .debug_selector(|| "update-consent-accept".into())
-                            .on_click(|_, window, cx| answer(true, window, cx)),
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(px(12.))
+                            .pt(px(16.))
+                            .pb(px(20.))
+                            .child(
+                                SheetButton::new(
+                                    "update-consent-decline",
+                                    tr!("common.not_now"),
+                                )
+                                .debug_selector(|| "update-consent-decline".into())
+                                .on_click(|_, window, cx| answer(false, window, cx)),
+                            )
+                            .child(
+                                SheetButton::new("update-consent-accept", tr!("common.enable"))
+                                    .primary()
+                                    .debug_selector(|| "update-consent-accept".into())
+                                    .on_click(|_, window, cx| answer(true, window, cx)),
+                            ),
                     ),
             )
     }

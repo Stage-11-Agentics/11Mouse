@@ -21,18 +21,23 @@ use gpui::{
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_base::Button as BaseButton;
-use gpui_component::{
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
-};
+use gpui_component::{h_flex, v_flex};
 use openlogi_core::hid::{Click, PasskeyMethod, ReceiverSelector};
 use openlogi_ipc::{FoundDevice, PairingFailure, PairingPhase};
 
 use crate::app::menu::{CloseWindow, Minimize, Zoom};
 use crate::services::ipc::{CancelPairing, Command, PairDevice, StartPairing};
 use crate::state::AppState;
-use crate::ui::theme::{self, Palette, Typography as _};
-use crate::windows::{self, AuxWindow};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
+use crate::windows::{self, AuxWindow, SheetButton};
+
+/// Side padding of the sheet and its footer.
+const PAD_X: f32 = 40.;
+/// Height of one discovered-device row.
+const DEVICE_ROW_H: f32 = 40.;
+/// Edge of one step cell in the click-passkey sequence.
+const STEP_CELL: f32 = 48.;
 
 /// The pairing flow as the window renders it: the agent's [`PairingPhase`]
 /// plus [`Self::Idle`] for no session.
@@ -204,28 +209,16 @@ impl Render for AddDeviceView {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             // Linux only: a client-side titlebar at the top of the window; the
-            // padded content sits in the flex-column below it. macOS / Windows
-            // keep their native titlebar.
+            // sheet sits in the flex-column below it. macOS / Windows keep
+            // their native titlebar.
             .when(cfg!(target_os = "linux"), |this| {
                 this.child(windows::aux_title_bar(tr!("pairing.add_device"), cx))
             })
-            .child(
-                v_flex()
-                    .flex_1()
-                    .w_full()
-                    .p_6()
-                    .gap_5()
-                    .child(
-                        div()
-                            .text_heading()
-                            .child(tr!("pairing.add_device")),
-                    )
-                    .child(AddDeviceBody { state }),
-            )
+            .child(AddDeviceBody { state })
     }
 }
 
-/// The state-dependent body owns theme resolution for the complete pairing flow.
+/// The state-dependent sheet owns theme resolution for the complete pairing flow.
 #[derive(IntoElement)]
 struct AddDeviceBody {
     state: PairingUi,
@@ -234,127 +227,226 @@ struct AddDeviceBody {
 impl RenderOnce for AddDeviceBody {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
-        pairing_body(self.state, pal)
+        let (mark, word) = phase_status(&self.state);
+        let (back, forward) = actions(&self.state);
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .px(px(PAD_X))
+                    .pt(px(28.))
+                    .gap(px(20.))
+                    .child(dsm::title_block(
+                        tr!("pairing.placard"),
+                        tr!("pairing.add_device"),
+                        None,
+                        pal,
+                    ))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .child(dsm::fact_row(
+                                tr!("pairing.fact_state"),
+                                dsm::status(mark, word, pal)
+                                    .debug_selector(|| "pairing-state".into()),
+                                pal,
+                            ))
+                            .child(pairing_body(self.state, pal)),
+                    ),
+            )
+            // The actions sit in a fixed footer, so the primary move is in the
+            // same place in every phase.
+            .child(
+                v_flex()
+                    .flex_shrink_0()
+                    .w_full()
+                    .px(px(PAD_X))
+                    .child(dsm::rule(pal))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .justify_end()
+                            .gap(px(12.))
+                            .pt(px(16.))
+                            .pb(px(24.))
+                            .children(back.map(|button| {
+                                button.debug_selector(|| "add-device-action".into())
+                            }))
+                            .children(forward.map(|button| {
+                                button.debug_selector(|| "add-device-action".into())
+                            })),
+                    ),
+            )
+    }
+}
+
+/// The session's state as a square and a word. Searching, pairing and a
+/// pending passkey are live; a failure needs the user; idle is an outline.
+fn phase_status(state: &PairingUi) -> (StatusMark, SharedString) {
+    match state {
+        PairingUi::Idle => (StatusMark::Off, tr!("pairing.state_idle")),
+        PairingUi::Searching | PairingUi::Found(_) => {
+            (StatusMark::Live, tr!("pairing.state_searching"))
+        }
+        PairingUi::Pairing => (StatusMark::Live, tr!("pairing.state_pairing")),
+        PairingUi::Passkey(_) => (StatusMark::Live, tr!("pairing.state_passkey")),
+        PairingUi::Paired { .. } => (StatusMark::On, tr!("pairing.state_paired")),
+        PairingUi::Failed(_) => (StatusMark::Live, tr!("pairing.state_failed")),
+    }
+}
+
+/// The footer's buttons for a phase: an edged secondary and an inverted
+/// primary, either of which may be absent.
+fn actions(state: &PairingUi) -> (Option<SheetButton>, Option<SheetButton>) {
+    match state {
+        PairingUi::Idle => (
+            None,
+            Some(
+                SheetButton::new("ad-search", tr!("pairing.search_for_devices"))
+                    .primary()
+                    .on_click(|_, _, cx| start_search(cx)),
+            ),
+        ),
+        PairingUi::Searching | PairingUi::Found(_) | PairingUi::Pairing | PairingUi::Passkey(_) => {
+            (Some(cancel_button()), None)
+        }
+        PairingUi::Paired { .. } => (
+            Some(
+                SheetButton::new("ad-done", tr!("common.done"))
+                    .on_click(|_, _, cx| send(cx, CancelPairing)),
+            ),
+            None,
+        ),
+        PairingUi::Failed(_) => (
+            None,
+            Some(
+                SheetButton::new("ad-retry", tr!("common.try_again"))
+                    .primary()
+                    .on_click(|_, _, cx| start_search(cx)),
+            ),
+        ),
     }
 }
 
 fn pairing_body(state: PairingUi, pal: Palette) -> impl IntoElement {
-    let mut col = v_flex().w_full().flex_1().gap_4();
+    let mut col = v_flex().w_full().gap(px(10.)).pt(px(14.));
     match state {
         PairingUi::Idle => {
-            col = col
-                .child(hint(tr!("pairing.pairing_mode_description"), pal))
-                .child(
-                    action_button("ad-search", tr!("pairing.search_for_devices"), true)
-                        .on_click(|_, _, cx| start_search(cx)),
-                );
+            col = col.child(hint(tr!("pairing.pairing_mode_description"), pal));
         }
         PairingUi::Searching => {
             col = col
                 .child(status_line(tr!("pairing.searching_for_devices")))
-                .child(hint(tr!("pairing.pairing_search_hint"), pal))
-                .child(cancel_button());
+                .child(hint(tr!("pairing.pairing_search_hint"), pal));
         }
         PairingUi::Found(devices) => {
-            col = col.child(status_line(tr!("pairing.searching_for_devices")));
             if devices.is_empty() {
                 col = col.child(hint(tr!("pairing.no_devices_found_yet"), pal));
             } else {
-                col = col.child(hint(tr!("pairing.select_a_device_to_pair"), pal));
-                for device in &devices {
-                    col = col.child(device_row(device, pal));
-                }
+                col = col
+                    .child(hint(tr!("pairing.select_a_device_to_pair"), pal))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .border_t_1()
+                            .border_color(pal.border)
+                            .children(devices.iter().map(|device| device_row(device, pal))),
+                    );
             }
-            col = col.child(cancel_button());
         }
         PairingUi::Pairing => {
-            col = col
-                .child(status_line(tr!("pairing.pairing")))
-                .child(hint(
-                    tr!("pairing.follow_the_instructions_on_your_device"),
-                    pal,
-                ))
-                .child(cancel_button());
+            col = col.child(status_line(tr!("pairing.pairing"))).child(hint(
+                tr!("pairing.follow_the_instructions_on_your_device"),
+                pal,
+            ));
         }
         PairingUi::Passkey(method) => {
             col = col.child(passkey_panel(&method, pal));
-            col = col.child(cancel_button());
         }
         PairingUi::Paired { slot } => {
             col = col
-                .child(
-                    div()
-                        .text_color(pal.text_primary)
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(tr!("pairing.device_paired")),
-                )
+                .child(status_line(tr!("pairing.device_paired")))
                 .child(hint(
                     tr!("pairing.paired_receiver_slot", slot => slot.to_string()),
                     pal,
-                ))
-                .child(
-                    action_button("ad-done", tr!("common.done"), false)
-                        .on_click(|_, _, cx| send(cx, CancelPairing)),
-                );
+                ));
         }
         PairingUi::Failed(failure) => {
             col = col
-                .child(
-                    div()
-                        .text_color(pal.text_primary)
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(tr!("pairing.pairing_failed")),
-                )
+                .child(status_line(tr!("pairing.pairing_failed")))
                 .child(hint(pairing_failure_text(&failure), pal))
                 .when(
                     matches!(failure, PairingFailure::ReceiverNotFound),
                     |this| this.child(hint(tr!("device.device_connection_help"), pal)),
-                )
-                .child(
-                    action_button("ad-retry", tr!("common.try_again"), true)
-                        .on_click(|_, _, cx| start_search(cx)),
                 );
         }
     }
     col
 }
 
-/// A discovered-device row; clicking it pairs with that device.
+/// A discovered-device row in a ruled list: the name, and the address in
+/// mono at the right. Clicking it pairs with that device; hover brackets it.
 fn device_row(device: &FoundDevice, pal: Palette) -> impl IntoElement {
     let address = device.address;
     let address_id = u64::from_be_bytes([
         0, 0, address[0], address[1], address[2], address[3], address[4], address[5],
     ]);
     let name = SharedString::from(device.name.clone());
-    BaseButton::new(("found-device", address_id))
+    let printed = address
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":");
+    let row = BaseButton::new(("found-device", address_id))
         .accessibility_label(name.clone())
+        .debug_selector(|| "found-device-row".into())
         .w_full()
-        .flex()
-        .items_center()
-        .justify_start()
-        .px_4()
-        .py_3()
-        .rounded(pal.control_radius)
+        .h(px(DEVICE_ROW_H))
+        .justify_between()
+        .gap(px(12.))
+        .px(px(12.))
         .border_1()
-        .border_color(pal.border)
+        .border_color(gpui::transparent_black())
         .cursor_pointer()
-        .bg(pal.control)
-        .hover(|s| s.bg(pal.control_hover))
-        .focus_visible(|s| s.bg(pal.control_hover))
+        .active(|style| style.opacity(0.55))
+        .focus_visible(move |style| style.border_color(pal.ink))
         .child(div().text_body().child(name))
-        .on_click(move |_, _, cx| send(cx, PairDevice { address }))
+        .child(dsm::mono_label(printed, pal))
+        .on_click(move |_, _, cx| send(cx, PairDevice { address }));
+    v_flex()
+        .w_full()
+        .child(dsm::bracketed(format!("found-device:{address_id}"), pal, row).w_full())
+        .child(dsm::rule_soft(pal))
 }
 
-/// The passkey-entry instructions panel.
+/// The passkey-entry instructions: a keyboard passkey as a mono readout, or
+/// the mouse's click order as a row of numbered step cells.
 fn passkey_panel(method: &PasskeyMethod, pal: Palette) -> impl IntoElement {
-    let mut col = v_flex().w_full().gap_3();
+    let mut col = v_flex().w_full().gap(px(12.));
     match method {
         PasskeyMethod::Keyboard(digits) => {
             col = col
                 .child(status_line(tr!(
                     "pairing.keyboard_pairing_passkey_instructions"
                 )))
-                .child(div().text_title().child(SharedString::from(digits.clone())));
+                .child(
+                    dsm::edged(
+                        div()
+                            .px(px(16.))
+                            .py(px(8.))
+                            .font_family(theme::MONO)
+                            .text_title()
+                            .child(SharedString::from(digits.clone())),
+                        pal,
+                    )
+                    .flex_none()
+                    .self_start(),
+                );
         }
         PasskeyMethod::Pointer { clicks, .. } => {
             col = col
@@ -368,18 +460,24 @@ fn passkey_panel(method: &PasskeyMethod, pal: Palette) -> impl IntoElement {
                         // spelled out once here rather than left to assistive
                         // tech as a row of unlabelled images.
                         .aria_label(spoken_click_sequence(clicks))
-                        .gap_2()
+                        .flex_wrap()
+                        .gap(px(8.))
                         .children(clicks.iter().enumerate().map(|(step, click)| {
                             v_flex()
+                                .size(px(STEP_CELL))
                                 .items_center()
-                                .gap_0p5()
-                                .child(svg().path(click_icon(*click)).size_6().flex_none())
+                                .justify_center()
+                                .gap(px(2.))
+                                .border_1()
+                                .border_color(pal.border)
                                 .child(
-                                    div()
-                                        .text_caption()
-                                        .text_color(pal.text_muted)
-                                        .child((step + 1).to_string()),
+                                    svg()
+                                        .path(click_icon(*click))
+                                        .size(px(22.))
+                                        .flex_none()
+                                        .text_color(pal.text_primary),
                                 )
+                                .child(dsm::mono_label(format!("{:02}", step + 1), pal))
                         })),
                 );
         }
@@ -425,14 +523,88 @@ fn hint(text: impl Into<SharedString>, pal: Palette) -> impl IntoElement {
         .child(text.into())
 }
 
-/// A styled button. `primary` paints it accent-filled; otherwise it's the
-/// neutral default. The caller attaches `.on_click`.
-fn action_button(id: &'static str, label: impl Into<SharedString>, primary: bool) -> Button {
-    let button = Button::new(id).label(label);
-    if primary { button.primary() } else { button }
+fn cancel_button() -> SheetButton {
+    SheetButton::new("ad-cancel", tr!("common.cancel")).on_click(|_, _, cx| send(cx, CancelPairing))
 }
 
-fn cancel_button() -> impl IntoElement {
-    action_button("ad-cancel", tr!("common.cancel"), false)
-        .on_click(|_, _, cx| send(cx, CancelPairing))
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, Bounds, TestAppContext, VisualTestContext, point, size};
+    use openlogi_core::config::Config;
+
+    use super::*;
+    use crate::services::{assets::AssetResolver, i18n::LOCALE_LOCK};
+    use crate::state::Sources;
+    use crate::windows::WindowRegistry;
+
+    fn phase_now(visual: &mut VisualTestContext) -> PairingUi {
+        visual.update(|_, cx| cx.global::<PairingUi>().clone())
+    }
+
+    /// Every phase shows exactly one action, and it sits in the same place in
+    /// the footer whatever the phase, so the move never jumps under the
+    /// pointer as the session advances.
+    #[gpui::test]
+    fn the_phase_action_holds_its_place_in_the_footer(cx: &mut TestAppContext) {
+        let _locale = LOCALE_LOCK.lock().unwrap();
+        rust_i18n::set_locale("en");
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::register_builtin_themes(cx);
+            let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+            let state = cx.new(|_| {
+                AppState::new(Sources::in_memory(
+                    Config::ephemeral(),
+                    &AssetResolver::new(),
+                    commands,
+                ))
+            });
+            AppState::set_global(state, cx);
+            cx.set_global(PairingUi::Idle);
+        });
+        let handle = cx.update(|cx| {
+            open(cx);
+            cx.global::<WindowRegistry>().add_device.unwrap()
+        });
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.simulate_resize(size(px(520.), px(460.)));
+        let viewport = Bounds::new(point(px(0.), px(0.)), size(px(520.), px(460.)));
+
+        let found = vec![
+            FoundDevice {
+                address: [1, 2, 3, 4, 5, 6],
+                name: "MX Master 3S".into(),
+            },
+            FoundDevice {
+                address: [6, 5, 4, 3, 2, 1],
+                name: "MX Keys".into(),
+            },
+        ];
+        let mut anchor = None;
+        for phase in [
+            PairingUi::Idle,
+            PairingUi::Searching,
+            PairingUi::Found(found),
+            PairingUi::Pairing,
+            PairingUi::Paired { slot: 2 },
+            PairingUi::Failed(PairingFailure::Timeout),
+        ] {
+            cx.update(|cx| cx.set_global(phase));
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+            let action = visual.debug_bounds("add-device-action").unwrap();
+            let state = visual.debug_bounds("pairing-state").unwrap();
+            assert!(
+                viewport.contains(&action.origin) && viewport.contains(&action.bottom_right()),
+                "the action fits the window: {action:?}"
+            );
+            assert!(state.bottom() <= action.top());
+            assert_eq!(
+                visual.debug_bounds("found-device-row").is_some(),
+                matches!(phase_now(&mut visual), PairingUi::Found(_)),
+                "found devices are listed exactly while they are the phase"
+            );
+            let corner = (action.right(), action.bottom());
+            assert_eq!(*anchor.get_or_insert(corner), corner, "the action moved");
+        }
+    }
 }

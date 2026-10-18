@@ -103,6 +103,7 @@ pub(crate) fn spawn(startup: Startup, cx: &mut gpui::App) {
                 });
             }
             windows::main_window::open(cx);
+            open_preview(cx);
             swr
         });
 
@@ -172,6 +173,19 @@ pub(crate) fn spawn(startup: Startup, cx: &mut gpui::App) {
         }
     })
     .detach();
+}
+
+/// Screenshot runs: open the screen [`windows::PREVIEW_OPEN_ENV`] names, once,
+/// right after the main window (which stays the session anchor). Only
+/// `settings:<page>` is handled here; `device:` specs are the main window's,
+/// and any other value is ignored.
+fn open_preview(cx: &mut gpui::App) {
+    let Ok(spec) = std::env::var(windows::PREVIEW_OPEN_ENV) else {
+        return;
+    };
+    if let Some(page) = windows::settings::preview_page(&spec) {
+        windows::settings::open_at(page, cx);
+    }
 }
 
 /// Ensure the agent's launchd service is registered, at startup: a fresh

@@ -1,16 +1,34 @@
-//! General settings page.
+//! General settings page: how the pointer behaves and how OpenLogi runs.
 
-use super::{
-    App, AppState, Entity, FluentBuilder, IconName, InteractiveElement, ParentElement,
-    SettingField, SettingGroup, SettingItem, SettingPage, Slider, SliderState, Styled,
-    ThumbwheelSensitivity, VerticalScrollSensitivity, div, h_flex, px, theme, v_flex,
+use gpui::{
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
-use crate::ui::theme::Typography as _;
-use gpui_base::Button as BaseButton;
-use gpui_component::radio::{Radio, RadioGroup};
-use openlogi_core::config::MouseProfileTarget;
+use gpui_component::{
+    Selectable as _, h_flex,
+    slider::{Slider, SliderState},
+};
+use openlogi_core::config::{
+    AppSettings, MouseProfileTarget, ThumbwheelSensitivity, VerticalScrollSensitivity,
+};
 
+use super::sheet::{self, Sheet};
 use crate::platform::registration::ServiceStatus;
+use crate::state::AppState;
+use crate::ui::choice_card::ChoiceCard;
+use crate::ui::components::Toggle;
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, SelectableStyle as _, StatusMark, Typography as _};
+use crate::windows::SheetButton;
+
+/// Width of the sensitivity sliders' track.
+const SLIDER_W: f32 = 180.;
+/// A readout box wide enough for the widest sensitivity value, `100`.
+const READOUT_W: f32 = 32.;
+/// The reserved slot beside a readout that says `DEFAULT` or `—`.
+const DEFAULT_SLOT_W: f32 = 64.;
+/// Width of one mouse-profile choice row.
+const CHOICE_W: f32 = 280.;
 
 /// The page's two sensitivity sliders, named so a call site cannot swap two
 /// same-typed `Entity<SliderState>`s without the compiler noticing.
@@ -19,225 +37,245 @@ pub(super) struct SensitivitySliders {
     pub(super) thumbwheel: Entity<SliderState>,
 }
 
-pub(super) fn general_page(
+/// One stored switch, read live from [`AppState`].
+fn setting(cx: &App, read: impl Fn(&AppSettings) -> bool) -> bool {
+    AppState::try_read(cx).is_some_and(|state| read(state.app_settings()))
+}
+
+pub(super) fn sheet(
     sliders: SensitivitySliders,
     registration_status: ServiceStatus,
-) -> SettingPage {
+    cx: &App,
+) -> Sheet {
+    let pal = theme::palette(cx);
     let SensitivitySliders {
         vertical_scroll,
         thumbwheel,
     } = sliders;
-    let group = SettingGroup::new()
-        .item(mouse_profile_target_item())
-        .item(smooth_scrolling_item())
-        .item(
-            SettingItem::new(
-                tr!("pointer.vertical_scroll_sensitivity"),
-                SettingField::render(move |_, _, cx| {
-                    vertical_scroll_sensitivity_field(&vertical_scroll, cx)
+
+    let input = sheet::rows()
+        .child(dsm::sheet_row_stacked(
+            tr!("pointer.mouse_button_profiles"),
+            Some(tr!("pointer.mouse_profile_target_description")),
+            mouse_profile_choices(cx, pal),
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("pointer.smooth_scrolling"),
+            Some(tr!("pointer.smooth_scrolling_description")),
+            Toggle::new("smooth-scrolling")
+                .selected(setting(cx, |s| s.smooth_scroll))
+                .on_change(|enabled, _, cx| {
+                    AppState::apply(cx, |state| state.commit_smooth_scroll(*enabled));
                 }),
-            )
-            .description(tr!("pointer.vertical_scroll_sensitivity_description")),
-        )
-        .item(
-            SettingItem::new(
-                tr!("pointer.thumb_wheel_sensitivity"),
-                SettingField::render(move |_, _, cx| thumbwheel_sensitivity_field(&thumbwheel, cx)),
-            )
-            .description(tr!("pointer.thumbwheel_sensitivity_description")),
-        )
-        .item(launch_at_login_item());
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("pointer.vertical_scroll_sensitivity"),
+            Some(tr!("pointer.vertical_scroll_sensitivity_description")),
+            vertical_scroll_sensitivity_field(&vertical_scroll, cx, pal),
+            pal,
+        ))
+        .child(dsm::sheet_row(
+            tr!("pointer.thumb_wheel_sensitivity"),
+            Some(tr!("pointer.thumbwheel_sensitivity_description")),
+            thumbwheel_sensitivity_field(&thumbwheel, cx, pal),
+            pal,
+        ));
+
+    let system = sheet::rows().child(dsm::sheet_row(
+        tr!("app.launch_at_login"),
+        Some(if cfg!(target_os = "macos") {
+            tr!("app.launch_at_login_macos_description")
+        } else {
+            tr!("app.launch_at_login_description")
+        }),
+        // A persisted config value the agent reads (the sunk switch); the
+        // setter never unregisters.
+        Toggle::new("launch-at-login")
+            .selected(setting(cx, |s| s.launch_at_login))
+            .on_change(|enabled, _, cx| {
+                AppState::apply(cx, |state| state.commit_launch_at_login(*enabled));
+            }),
+        pal,
+    ));
 
     // Switched off under System Settings › Login Items: nothing can start
     // the service until the user flips it back on there — surface it instead
     // of letting the switch above claim a state macOS is overriding.
-    let group = if registration_status == ServiceStatus::RequiresApproval {
-        group.item(login_item_approval_notice())
+    let system = if registration_status == ServiceStatus::RequiresApproval {
+        system.child(login_item_approval_notice(pal))
     } else {
-        group
+        system
     };
 
     // One `show_in_menu_bar` setting drives the macOS status item and the
     // Windows notification-area icon (honored at next agent launch); Linux
     // has no tray, so no switch.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let group = group.item(
-        SettingItem::new(
-            if cfg!(target_os = "macos") {
-                tr!("app.show_in_menu_bar")
-            } else {
-                tr!("app.show_in_the_notification_area")
-            },
-            SettingField::switch(
-                |cx| AppState::try_read(cx).is_some_and(|s| s.app_settings().show_in_menu_bar),
-                |enabled, cx| {
-                    AppState::apply(cx, |state| state.commit_show_in_menu_bar(enabled));
-                },
-            ),
-        )
-        .description(if cfg!(target_os = "macos") {
+    let system = system.child(dsm::sheet_row(
+        if cfg!(target_os = "macos") {
+            tr!("app.show_in_menu_bar")
+        } else {
+            tr!("app.show_in_the_notification_area")
+        },
+        Some(if cfg!(target_os = "macos") {
             tr!("app.menu_bar_visibility_description")
         } else {
             tr!("app.notification_area_visibility_description")
         }),
-    );
+        Toggle::new("show-in-menu-bar")
+            .selected(setting(cx, |s| s.show_in_menu_bar))
+            .on_change(|enabled, _, cx| {
+                AppState::apply(cx, |state| state.commit_show_in_menu_bar(*enabled));
+            }),
+        pal,
+    ));
 
-    SettingPage::new(tr!("app.general"))
-        .icon(IconName::Settings)
-        .resettable(false)
-        .group(group)
+    Sheet::new(tr!("app.general_lede"))
+        .zone(tr!("app.zone_input"), input, pal)
+        .zone(tr!("app.zone_system"), system, pal)
 }
 
-fn mouse_profile_target_item() -> SettingItem {
-    SettingItem::new(
-        tr!("pointer.mouse_button_profiles"),
-        SettingField::render(|_, _, cx| {
-            let target = AppState::try_read(cx).map_or(MouseProfileTarget::Pointer, |s| {
-                s.app_settings().mouse_profile_target
-            });
-            RadioGroup::vertical("mouse-profile-target")
-                .child(
-                    Radio::new("mouse-profile-pointer")
-                        .label(tr!("pointer.mouse_profile_pointer"))
-                        .debug_selector(|| "mouse-profile-pointer".into()),
-                )
-                .child(
-                    Radio::new("mouse-profile-focused")
-                        .label(tr!("pointer.mouse_profile_focused"))
-                        .debug_selector(|| "mouse-profile-focused".into()),
-                )
-                .selected_index(Some(match target {
-                    MouseProfileTarget::Pointer => 0,
-                    MouseProfileTarget::Focused => 1,
-                }))
-                .on_change(|index, _, cx| {
-                    let target = match index {
-                        0 => MouseProfileTarget::Pointer,
-                        1 => MouseProfileTarget::Focused,
-                        _ => unreachable!("mouse profile target has exactly two choices"),
-                    };
-                    AppState::apply(cx, |state| state.commit_mouse_profile_target(target));
-                })
-        }),
-    )
-    .layout(gpui::Axis::Vertical)
-    .description(tr!("pointer.mouse_profile_target_description"))
+/// Which app's mouse-button profile applies: a stacked pair of choices, the
+/// chosen one inverted, the other bracketed on hover.
+fn mouse_profile_choices(cx: &App, pal: Palette) -> impl IntoElement {
+    let target = AppState::try_read(cx).map_or(MouseProfileTarget::Pointer, |s| {
+        s.app_settings().mouse_profile_target
+    });
+    gpui_component::v_flex()
+        .gap(px(8.))
+        .child(profile_choice(
+            "mouse-profile-pointer",
+            tr!("pointer.mouse_profile_pointer"),
+            MouseProfileTarget::Pointer,
+            target,
+            pal,
+        ))
+        .child(profile_choice(
+            "mouse-profile-focused",
+            tr!("pointer.mouse_profile_focused"),
+            MouseProfileTarget::Focused,
+            target,
+            pal,
+        ))
 }
 
-/// The smooth-scrolling switch.
-fn smooth_scrolling_item() -> SettingItem {
-    SettingItem::new(
-        tr!("pointer.smooth_scrolling"),
-        SettingField::switch(
-            |cx| AppState::try_read(cx).is_some_and(|s| s.app_settings().smooth_scroll),
-            |enabled, cx| {
-                AppState::apply(cx, |state| state.commit_smooth_scroll(enabled));
-            },
-        ),
-    )
-    .description(tr!("pointer.smooth_scrolling_description"))
+fn profile_choice(
+    id: &'static str,
+    label: SharedString,
+    choice: MouseProfileTarget,
+    current: MouseProfileTarget,
+    pal: Palette,
+) -> impl IntoElement {
+    let selected = choice == current;
+    let card = ChoiceCard::new(id, label.clone())
+        .selected(selected)
+        .debug_selector(move || id.into())
+        .flex_row()
+        .items_center()
+        .gap(px(10.))
+        .w(px(CHOICE_W))
+        .h(px(theme::CONTROL_H))
+        .px(px(10.))
+        .border_1()
+        .border_color(if selected { pal.ink } else { pal.border })
+        .bg(pal.page)
+        .text_color(pal.text_primary)
+        .selected_fill(selected, pal)
+        .cursor_pointer()
+        .focus_visible(move |style| style.border_color(pal.ink))
+        .child(choice_square(selected, pal))
+        .child(div().text_body().child(label))
+        .on_click(move |_, _, cx| {
+            AppState::apply(cx, |state| state.commit_mouse_profile_target(choice));
+        });
+    sheet::bracket_unless_selected(selected, format!("profile-target:{id}"), pal, card)
 }
 
-fn thumbwheel_sensitivity_field(slider: &Entity<SliderState>, cx: &mut App) -> gpui::Div {
+/// The mark beside a choice: filled on the inverted chosen row (in the
+/// inverted ink, so it reads on the ink fill), an outline otherwise.
+pub(super) fn choice_square(selected: bool, pal: Palette) -> gpui::Div {
+    if selected {
+        div().flex_none().size(px(6.)).bg(pal.inv_fg)
+    } else {
+        dsm::status_square(StatusMark::Off, pal)
+    }
+}
+
+fn thumbwheel_sensitivity_field(slider: &Entity<SliderState>, cx: &App, pal: Palette) -> gpui::Div {
     let value = ThumbwheelSensitivity::from_rounded(slider.read(cx).value().start());
     sensitivity_field(
         slider,
         value.to_string(),
         value == ThumbwheelSensitivity::DEFAULT,
-        cx,
+        pal,
     )
 }
 
-fn vertical_scroll_sensitivity_field(slider: &Entity<SliderState>, cx: &mut App) -> gpui::Div {
+fn vertical_scroll_sensitivity_field(
+    slider: &Entity<SliderState>,
+    cx: &App,
+    pal: Palette,
+) -> gpui::Div {
     let value = VerticalScrollSensitivity::from_rounded(slider.read(cx).value().start());
     sensitivity_field(
         slider,
         value.to_string(),
         value == VerticalScrollSensitivity::DEFAULT,
-        cx,
+        pal,
     )
 }
 
+/// A slider with its value in a fixed readout box and a permanently reserved
+/// slot that reads `DEFAULT` at the default value and `—` otherwise, so
+/// dragging past the default never adds or removes a line.
 fn sensitivity_field(
     slider: &Entity<SliderState>,
     value: String,
     is_default: bool,
-    cx: &mut App,
+    pal: Palette,
 ) -> gpui::Div {
-    let pal = theme::palette(cx);
-    v_flex()
-        .flex_shrink_0()
-        .gap_1()
-        .child(
-            h_flex()
-                .items_center()
-                .gap_3()
-                .child(div().w(px(180.)).child(Slider::new(slider)))
-                .child(
-                    div()
-                        .w(px(72.))
-                        .text_body()
-                        .text_color(pal.text_muted)
-                        .child(value),
-                ),
-        )
-        .when(is_default, |this| {
-            this.child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .whitespace_nowrap()
-                    .child(format!("({})", rust_i18n::t!("common.default"))),
-            )
-        })
-}
-
-/// The launch-at-login switch — a persisted config value the agent reads
-/// (the sunk switch); the setter never unregisters.
-fn launch_at_login_item() -> SettingItem {
-    SettingItem::new(
-        tr!("app.launch_at_login"),
-        SettingField::switch(
-            |cx| AppState::try_read(cx).is_some_and(|s| s.app_settings().launch_at_login),
-            |enabled, cx| {
-                AppState::apply(cx, |state| state.commit_launch_at_login(enabled));
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .child(div().w(px(SLIDER_W)).child(Slider::new(slider)))
+        .child(dsm::readout(value, px(READOUT_W), pal))
+        .child(div().w(px(DEFAULT_SLOT_W)).child(dsm::mono_label(
+            if is_default {
+                tr!("common.default")
+            } else {
+                SharedString::new_static("\u{2014}")
             },
-        ),
-    )
-    .description(if cfg!(target_os = "macos") {
-        tr!("app.launch_at_login_macos_description")
-    } else {
-        tr!("app.launch_at_login_description")
-    })
+            pal,
+        )))
 }
 
 /// The `RequiresApproval` notice: with the direct-launch fallback gone, the
 /// switched-off login item stops the agent entirely, whatever the preference.
-fn login_item_approval_notice() -> SettingItem {
-    SettingItem::new(
+/// The one thing on this page that needs the user, so its mark is orange.
+fn login_item_approval_notice(pal: Palette) -> impl IntoElement {
+    dsm::sheet_row(
         tr!("app.login_item_disabled_in_system_settings"),
-        SettingField::render(|_, _, cx| open_login_items_button(cx)),
+        Some(tr!("app.login_item_disabled_description")),
+        h_flex()
+            .items_center()
+            .gap(px(16.))
+            .child(dsm::status(
+                StatusMark::Live,
+                tr!("app.login_item_blocked"),
+                pal,
+            ))
+            .child(open_login_items_button()),
+        pal,
     )
-    .description(tr!("app.login_item_disabled_description"))
 }
 
 /// Deep link to System Settings › Login Items — the only place that can
 /// re-enable a service switched off there.
-fn open_login_items_button(cx: &App) -> BaseButton {
-    let pal = theme::palette(cx);
-    BaseButton::new("open-login-items")
-        .accessibility_label(tr!("app.open_login_items"))
-        .px_2()
-        .py_1()
-        .rounded(pal.control_radius)
-        .border_1()
-        .border_color(pal.border)
-        .text_caption()
-        .cursor_pointer()
-        .bg(pal.control)
-        .hover(move |s| s.bg(pal.control_hover))
-        .focus_visible(move |s| s.bg(pal.control_hover))
-        .child(tr!("app.open_login_items"))
+fn open_login_items_button() -> SheetButton {
+    SheetButton::new("open-login-items", tr!("app.open_login_items"))
         .on_click(|_, _, _| crate::platform::registration::open_login_items_settings())
 }
 
