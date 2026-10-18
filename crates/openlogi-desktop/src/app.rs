@@ -1,17 +1,13 @@
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     MouseButton, NavigationDirection, ParentElement, Render, Styled, Subscription, Window, div,
-    prelude::FluentBuilder as _,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::Button as BaseButton;
-use gpui_component::{
-    Icon, IconName, TitleBar,
-    button::{Button, ButtonVariants as _},
-    v_flex,
-};
+use gpui_component::{TitleBar, h_flex, v_flex};
 use openlogi_core::device::{Capabilities, DeviceKind};
 use openlogi_ipc::InventoryHealth;
-use tracing::info;
+use tracing::{info, warn};
 
 use self::menu::{APP_KEY_CONTEXT, CloseWindow, Minimize, NavigateBack, Zoom};
 use crate::features::action_ring::ActionRingPanel;
@@ -26,7 +22,8 @@ use crate::features::pointer::smartshift::SmartShiftPanel;
 use crate::features::profiles::{AppCatalogPicker, ProfileIconCache};
 use crate::services::assets::user_cache_root;
 use crate::state::{AgentLink, AppState, DeviceRecord, StateEvent, StateEvents};
-use crate::ui::theme::{self, ContentWidth, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, StatusMark, Typography as _};
 
 pub(crate) mod deeplink;
 mod detail;
@@ -158,6 +155,42 @@ impl DetailTab {
     }
 }
 
+/// A one-shot screen request read from [`PreviewOpen::ENV`] at startup, so
+/// screenshots can open straight onto a device's detail tab:
+/// `device:<position>:<buttons|ring|pointer|device>`. The position counts
+/// gallery cards in the order the gallery shows them (connected first), from
+/// zero. Any other value is ignored here (the Settings window reads its own
+/// `settings:` specs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PreviewOpen {
+    /// Zero-based position of the card in the gallery's order.
+    position: usize,
+    tab: DetailTab,
+}
+
+impl PreviewOpen {
+    const ENV: &str = "OPENLOGI_PREVIEW_OPEN";
+
+    fn from_env() -> Option<Self> {
+        Self::parse(&std::env::var(Self::ENV).ok()?)
+    }
+
+    fn parse(spec: &str) -> Option<Self> {
+        let (position, tab) = spec.strip_prefix("device:")?.split_once(':')?;
+        let tab = match tab {
+            "buttons" => DetailTab::Buttons,
+            "ring" => DetailTab::ActionsRing,
+            "pointer" => DetailTab::Pointer,
+            "device" => DetailTab::Device,
+            _ => return None,
+        };
+        Some(Self {
+            position: position.parse().ok()?,
+            tab,
+        })
+    }
+}
+
 /// Root application view.
 pub struct AppView {
     focus_handle: FocusHandle,
@@ -186,6 +219,9 @@ pub struct AppView {
     accessibility_dismissed: bool,
     /// Which section of the device-detail screen is showing.
     active_tab: DetailTab,
+    /// A pending [`PreviewOpen`] request, applied on the first frame that has
+    /// devices and then dropped.
+    preview: Option<PreviewOpen>,
 }
 
 impl Focusable for AppView {
@@ -300,6 +336,7 @@ impl AppView {
             config_issue_visible: false,
             accessibility_dismissed: false,
             active_tab: DetailTab::Buttons,
+            preview: PreviewOpen::from_env(),
         }
     }
 
@@ -360,67 +397,90 @@ impl AppView {
         }))
     }
 
+    /// Open the device a [`PreviewOpen`] request names, on the requested tab.
+    /// Deferred to after this frame, because opening a device updates
+    /// [`AppState`], whose events land back on this view.
+    fn apply_preview(&self, preview: PreviewOpen, window: &Window, cx: &mut Context<Self>) {
+        let record_key = AppState::try_read(cx).and_then(|state| {
+            let index = *home::ordered_device_indices(state.devices()).get(preview.position)?;
+            Some(state.devices()[index].record_key())
+        });
+        let Some(record_key) = record_key else {
+            warn!(
+                position = preview.position,
+                "preview open: no device at that position"
+            );
+            return;
+        };
+        info!(%record_key, tab = ?preview.tab, "preview open");
+        cx.defer_in(window, move |this, _window, cx| {
+            this.open_device(record_key, cx);
+            this.active_tab = preview.tab;
+            cx.notify();
+        });
+    }
+
+    /// The fail-closed permission gate, drawn as an empty-state sheet: the
+    /// state as an orange square and a word (the one thing that needs the user
+    /// on this screen), the reason, the one move, and a quiet way out.
     fn accessibility_gate(cx: &mut Context<Self>) -> impl IntoElement {
         let pal = theme::palette(cx);
-        v_flex()
-            .size_full()
-            .bg(pal.page)
-            .text_color(pal.text_primary)
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .p_8()
-            .child(
-                Icon::new(IconName::TriangleAlert)
-                    .size_8()
-                    .text_color(theme::accent()),
-            )
-            .child(
-                div()
-                    .text_title()
-                    .child(tr!("permissions.accessibility_permission_required")),
-            )
-            .child(
-                div()
-                    .max_w(ContentWidth::Narrow.rems())
-                    .text_body()
-                    .text_color(pal.text_muted)
-                    .child(tr!("permissions.accessibility_permission_description")),
-            )
-            .child(
-                div()
-                    .max_w(ContentWidth::Narrow.rems())
-                    .text_body()
-                    .text_color(pal.text_muted)
-                    .child(tr!("permissions.accessibility_agent_instructions")),
-            )
-            .child(
-                Button::new("open-accessibility")
-                    .primary()
-                    .icon(IconName::Settings)
-                    .label(tr!("permissions.open_system_settings_to_grant_access"))
-                    .on_click(|_, _, cx| request_accessibility(cx)),
-            )
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child(tr!("permissions.permission_applies_without_restart")),
-            )
-            .child(
-                BaseButton::new("skip-accessibility")
-                    .accessibility_label(tr!("permissions.not_now_use_dpi_and_other_features_only"))
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(pal.text_primary))
-                    .focus_visible(|s| s.text_color(pal.text_primary))
-                    .child(tr!("permissions.not_now_use_dpi_and_other_features_only"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.accessibility_dismissed = true;
-                        cx.notify();
-                    })),
-            )
+        status::notice_frame(
+            StatusMark::Live,
+            tr!("common.action_required"),
+            tr!("permissions.accessibility_permission_required"),
+            v_flex()
+                .gap(px(16.))
+                .child(
+                    div()
+                        .text_body()
+                        .text_color(pal.text_muted)
+                        .child(tr!("permissions.accessibility_permission_description")),
+                )
+                .child(
+                    div()
+                        .text_body()
+                        .text_color(pal.text_muted)
+                        .child(tr!("permissions.accessibility_agent_instructions")),
+                )
+                .child(h_flex().child(widgets::primary_button(
+                    "open-accessibility",
+                    tr!("permissions.open_system_settings_to_grant_access"),
+                    pal,
+                    |_, _, cx| request_accessibility(cx),
+                )))
+                .child(
+                    div()
+                        .text_caption()
+                        .text_color(pal.text_muted)
+                        .child(tr!("permissions.permission_applies_without_restart")),
+                )
+                .child(
+                    h_flex().child(dsm::bracketed(
+                        "skip-accessibility",
+                        pal,
+                        BaseButton::new("skip-accessibility")
+                            .accessibility_label(tr!(
+                                "permissions.not_now_use_dpi_and_other_features_only"
+                            ))
+                            .h(px(24.))
+                            .px_1()
+                            .border_1()
+                            .border_color(gpui::transparent_black())
+                            .text_caption()
+                            .text_color(pal.text_muted)
+                            .cursor_pointer()
+                            .focus_visible(move |s| s.border_color(pal.ink))
+                            .child(tr!("permissions.not_now_use_dpi_and_other_features_only"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.accessibility_dismissed = true;
+                                cx.notify();
+                            })),
+                    )),
+                ),
+            pal,
+        )
+        .size_full()
     }
 }
 
@@ -534,6 +594,9 @@ impl Render for AppView {
         let has_device = AppState::try_global(cx)
             .map(|state| state.read(cx))
             .is_some_and(|s| !s.devices().is_empty());
+        if has_device && let Some(preview) = self.preview.take() {
+            self.apply_preview(preview, window, cx);
+        }
 
         // Resolve the route. A detail route lives only while its device is
         // still the live selection; if a hot-plug dropped or reordered it (or

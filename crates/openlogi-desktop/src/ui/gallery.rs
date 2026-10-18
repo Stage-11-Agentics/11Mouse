@@ -395,19 +395,25 @@ impl ComponentGallery {
                     BatteryLevel::Good,
                     BatteryStatus::Discharging,
                 )))
-                .child(BatteryIndicator::status(
-                    &battery(100, BatteryLevel::Full, BatteryStatus::Full),
-                    true,
-                ))
-                .child(BatteryIndicator::status(
-                    &battery(42, BatteryLevel::Good, BatteryStatus::Charging),
-                    true,
-                ))
-                .child(BatteryIndicator::status(
+                .child(BatteryIndicator::inline(&battery(
+                    100,
+                    BatteryLevel::Full,
+                    BatteryStatus::Full,
+                )))
+                .child(BatteryIndicator::inline(&battery(
+                    42,
+                    BatteryLevel::Good,
+                    BatteryStatus::Charging,
+                )))
+                .child(BatteryIndicator::meta(
                     &battery(0, BatteryLevel::Unknown, BatteryStatus::Charging),
                     true,
                 ))
-                .child(BatteryIndicator::status(
+                .child(BatteryIndicator::meta(
+                    &battery(14, BatteryLevel::Low, BatteryStatus::Discharging),
+                    true,
+                ))
+                .child(BatteryIndicator::meta(
                     &battery(14, BatteryLevel::Low, BatteryStatus::Discharging),
                     false,
                 ))

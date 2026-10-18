@@ -1,5 +1,5 @@
 use super::home::{connection_icon_path, ordered_device_indices};
-use super::{Capabilities, DetailTab, DeviceKind, DeviceRecord};
+use super::{Capabilities, DetailTab, DeviceKind, DeviceRecord, PreviewOpen};
 use crate::ui::battery::{battery_charging_no_reading, battery_needs_attention};
 use openlogi_core::device::{
     BatteryInfo, BatteryLevel, BatteryStatus, DeviceTransports, LightCapabilities, LightValueRange,
@@ -283,4 +283,44 @@ fn unprobed_mouse_falls_back_to_presumed_capabilities() {
 fn unprobed_unknown_device_shows_only_device_tab() {
     let tabs = DetailTab::tabs_for(&record(DeviceKind::Unknown, None));
     assert_eq!(tabs, vec![DetailTab::Device]);
+}
+
+/// The screenshot hook opens a gallery position on a named tab, and ignores
+/// every other value (the Settings window reads its own `settings:` specs).
+#[test]
+fn preview_open_parses_device_specs_and_ignores_the_rest() {
+    assert_eq!(
+        PreviewOpen::parse("device:0:buttons"),
+        Some(PreviewOpen {
+            position: 0,
+            tab: DetailTab::Buttons,
+        })
+    );
+    assert_eq!(
+        PreviewOpen::parse("device:2:ring"),
+        Some(PreviewOpen {
+            position: 2,
+            tab: DetailTab::ActionsRing,
+        })
+    );
+    assert_eq!(
+        PreviewOpen::parse("device:1:pointer").map(|open| open.tab),
+        Some(DetailTab::Pointer)
+    );
+    assert_eq!(
+        PreviewOpen::parse("device:1:device").map(|open| open.tab),
+        Some(DetailTab::Device)
+    );
+    for ignored in [
+        "settings:general",
+        "device:",
+        "device:0",
+        "device:one:buttons",
+        "device:-1:buttons",
+        "device:0:lighting",
+        "device:0:buttons:extra",
+        "",
+    ] {
+        assert_eq!(PreviewOpen::parse(ignored), None, "{ignored:?}");
+    }
 }

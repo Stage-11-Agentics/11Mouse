@@ -3,74 +3,72 @@
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Rems,
     SharedString, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px,
-    rems, rgb,
+    rems,
 };
 use gpui_base::Button as BaseButton;
-use gpui_component::{
-    IconName, Sizable as _,
-    button::{Toggle, ToggleVariants as _},
-    h_flex,
-    menu::ContextMenuExt as _,
-    scroll::ScrollableElement as _,
-    v_flex,
-};
+use gpui_component::{h_flex, menu::ContextMenuExt as _, scroll::ScrollableElement as _, v_flex};
 use openlogi_core::config::DeviceViewMode;
 use openlogi_core::device::DeviceKind;
 
 use super::{
-    AppView, connection_summary, connection_view, custom_model_subtitle, device_card, device_image,
-    device_menu, device_menu_button, device_ring, keyboard_glow, kind_badge,
+    AppView, CardMarks, SHEET_PAD_X, active_rule, card_identity, connection_summary, device_card,
+    device_image, device_menu, keyboard_glow,
 };
 use crate::state::{AppState, DeviceRecord};
-use crate::ui::battery::{BatteryIndicator, battery_charging_no_reading};
+use crate::ui::battery::battery_charging_no_reading;
 use crate::ui::carousel::Carousel;
-use crate::ui::theme::{self, ContentWidth, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, ContentWidth, Palette};
 
+/// The three Home layouts, in switcher order.
+const VIEW_MODES: [DeviceViewMode; 3] = [
+    DeviceViewMode::Grid,
+    DeviceViewMode::List,
+    DeviceViewMode::Carousel,
+];
+/// Fixed width of one switcher cell: room for `CAROUSEL` in mono.
+const SWITCHER_CELL_W: f32 = 84.;
+
+/// The persisted layout switcher: `GRID | LIST | CAROUSEL` as fixed-width
+/// segmented cells, the current layout inverted. Picking the current layout
+/// again changes nothing, as before.
 pub(super) fn device_view_switcher(
     current: DeviceViewMode,
     view: gpui::Entity<AppView>,
+    pal: Palette,
 ) -> impl IntoElement {
-    let toggle =
-        move |id: &'static str, icon: IconName, tooltip: SharedString, mode: DeviceViewMode| {
-            let view = view.clone();
-            Toggle::new(id)
-                .icon(icon)
-                .tooltip(tooltip)
-                .checked(current == mode)
-                .outline()
-                .small()
-                .on_click(move |checked, _, cx| {
-                    if !checked {
-                        return;
-                    }
-                    AppState::apply(cx, |state| state.commit_device_view_mode(mode));
-                    view.update(cx, |_, cx| cx.notify());
-                })
-        };
-
-    h_flex().gap_1().children([
-        toggle(
-            "device-view-grid",
-            IconName::LayoutDashboard,
-            tr!("common.grid"),
-            DeviceViewMode::Grid,
-        ),
-        toggle(
-            "device-view-list",
-            IconName::Menu,
-            tr!("common.list"),
-            DeviceViewMode::List,
-        ),
-        toggle(
-            "device-view-carousel",
-            IconName::GalleryVerticalEnd,
-            tr!("common.carousel"),
-            DeviceViewMode::Carousel,
-        ),
-    ])
+    let cells = VIEW_MODES
+        .iter()
+        .map(|mode| (view_mode_label(*mode), *mode == current))
+        .collect();
+    dsm::segmented(
+        "device-view",
+        px(SWITCHER_CELL_W),
+        cells,
+        move |index, _, cx| {
+            let Some(&mode) = VIEW_MODES.get(index) else {
+                return;
+            };
+            if mode == current {
+                return;
+            }
+            AppState::apply(cx, |state| state.commit_device_view_mode(mode));
+            view.update(cx, |_, cx| cx.notify());
+        },
+        pal,
+    )
 }
 
-/// Gap between gallery cards.
+fn view_mode_label(mode: DeviceViewMode) -> SharedString {
+    match mode {
+        DeviceViewMode::Grid => tr!("common.grid"),
+        DeviceViewMode::List => tr!("common.list"),
+        DeviceViewMode::Carousel => tr!("common.carousel"),
+    }
+}
+
+/// Gap between gallery cards: wider than twice a bracket's reach, so the
+/// brackets of a hovered card never touch its neighbour.
 const GALLERY_GAP: Rems = rems(1.);
 /// Fixed carousel width: three cards plus navigation fit the default window.
 const CAROUSEL_CARD_W: Rems = rems(21.25);
@@ -106,11 +104,15 @@ fn device_grid(cx: &mut Context<AppView>) -> impl IntoElement {
         ordered_device_indices(state.devices())
             .into_iter()
             .map(|idx| {
-                device_card_element(state, idx, active_idx, view.clone(), pal)
-                    .min_w(theme::GALLERY_CARD_MIN_W)
-                    .max_w(theme::GALLERY_CARD_MAX_W)
-                    .flex_1()
-                    .context_menu(device_menu(&state.devices()[idx]))
+                bracketed_card(
+                    &state.devices()[idx],
+                    device_card_element(state, idx, active_idx, view.clone(), pal)
+                        .context_menu(device_menu(&state.devices()[idx])),
+                    pal,
+                )
+                .min_w(theme::GALLERY_CARD_MIN_W)
+                .max_w(theme::GALLERY_CARD_MAX_W)
+                .flex_1()
             })
             .collect()
     });
@@ -121,7 +123,8 @@ fn device_grid(cx: &mut Context<AppView>) -> impl IntoElement {
         .min_h_0()
         .items_center()
         .overflow_y_scrollbar()
-        .p_6()
+        .px(SHEET_PAD_X)
+        .py_6()
         .child(
             h_flex()
                 .w_full()
@@ -141,8 +144,13 @@ fn device_list(cx: &mut Context<AppView>) -> impl IntoElement {
         ordered_device_indices(state.devices())
             .into_iter()
             .map(|idx| {
-                device_list_row(state, idx, active_idx, view.clone(), pal)
-                    .context_menu(device_menu(&state.devices()[idx]))
+                bracketed_card(
+                    &state.devices()[idx],
+                    device_list_row(state, idx, active_idx, view.clone(), pal)
+                        .context_menu(device_menu(&state.devices()[idx])),
+                    pal,
+                )
+                .w_full()
             })
             .collect()
     });
@@ -153,12 +161,13 @@ fn device_list(cx: &mut Context<AppView>) -> impl IntoElement {
         .min_h_0()
         .items_center()
         .overflow_y_scrollbar()
-        .p_4()
+        .px(SHEET_PAD_X)
+        .py_6()
         .child(
             v_flex()
                 .w_full()
                 .max_w(ContentWidth::ExtraLarge.rems())
-                .gap_2()
+                .gap(px(12.))
                 .children(rows),
         )
 }
@@ -191,9 +200,14 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
                     return div().into_any_element();
                 };
                 let active_idx = state.selected_device_index().unwrap_or(0);
-                device_card_element(state, idx, active_idx, view.clone(), pal)
-                    .context_menu(device_menu(&state.devices()[idx]))
-                    .into_any_element()
+                bracketed_card(
+                    &state.devices()[idx],
+                    device_card_element(state, idx, active_idx, view.clone(), pal)
+                        .context_menu(device_menu(&state.devices()[idx])),
+                    pal,
+                )
+                .w_full()
+                .into_any_element()
             })
             .on_select(cx.listener(move |_, position: &usize, _, cx| {
                 let Some(&idx) = select_order.get(*position) else {
@@ -203,6 +217,20 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
                 AppState::load_current_device_reads(cx);
             })),
     )
+}
+
+/// Brackets around a whole gallery card or list row while the pointer is over
+/// it: the card is clickable as a whole. The group is keyed by the record so
+/// two cards never bracket together.
+fn bracketed_card(record: &DeviceRecord, card: impl IntoElement, pal: Palette) -> gpui::Div {
+    dsm::bracketed(format!("device-card:{}", record.record_key()), pal, card)
+}
+
+fn card_marks(state: &AppState, record: &DeviceRecord, active: bool) -> CardMarks {
+    CardMarks {
+        active,
+        managed: state.device_enabled(&record.config_key),
+    }
 }
 
 fn device_card_element(
@@ -215,27 +243,33 @@ fn device_card_element(
     let record = &state.devices()[idx];
     let active = idx == active_idx;
     let record_key = record.record_key();
-    let enabled = state.device_enabled(&record.config_key);
     let light_enabled =
         record.kind == DeviceKind::Light && state.light_enabled_for(&record.device_key());
     let light_settings = state.light_for(&record.device_key());
     let glow = keyboard_glow(state, record);
 
-    device_card(record, enabled, glow, light_enabled, light_settings, pal)
-        .active(gpui::Styled::shadow_2xs)
-        .accessibility_label(record.display_name.clone())
-        .aria_description(device_accessibility_description(record))
-        .aria_selected(active)
-        .cursor_pointer()
-        .hover(move |card| card.border_color(rgb(theme::ACCENT)).shadow_sm())
-        .focus_visible(move |card| card.border_color(rgb(theme::ACCENT)).shadow_sm())
-        .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| {
-                this.open_device(record_key.clone(), cx);
-            });
-        })
+    device_card(
+        record,
+        card_marks(state, record, active),
+        glow,
+        light_enabled,
+        light_settings,
+        pal,
+    )
+    .accessibility_label(record.display_name.clone())
+    .aria_description(device_accessibility_description(record))
+    .aria_selected(active)
+    .cursor_pointer()
+    .focus_visible(move |card| card.border_color(pal.ink))
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| {
+            this.open_device(record_key.clone(), cx);
+        });
+    })
 }
 
+/// A list row: the same identity block as a card, beside a small photo. The
+/// active row's 2 px ink rule runs down its leading edge.
 fn device_list_row(
     state: &AppState,
     idx: usize,
@@ -245,7 +279,6 @@ fn device_list_row(
 ) -> BaseButton {
     let record = &state.devices()[idx];
     let active = idx == active_idx;
-    let enabled = state.device_enabled(&record.config_key);
     let light_enabled =
         record.kind == DeviceKind::Light && state.light_enabled_for(&record.device_key());
     let light_settings = state.light_for(&record.device_key());
@@ -256,80 +289,44 @@ fn device_list_row(
         .w_full()
         .min_h(px(96.))
         .flex()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py_2()
-        .rounded(pal.card_radius)
+        .items_stretch()
+        .justify_start()
         .border_1()
-        .border_color(device_ring(enabled))
-        .bg(pal.panel)
-        .shadow_xs()
+        .border_color(pal.border)
+        .bg(pal.page)
+        .child(active_rule(active, pal).w(px(2.)).h_auto())
         .child(
-            div()
-                .relative()
-                .w(px(120.))
-                .h(px(68.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .opacity(if record.online { 1. } else { 0.38 })
-                .when_some(glow, |this, (geom, color)| {
-                    this.child(super::glow_canvas(geom, color))
-                })
-                .child(device_image(record, light_enabled, light_settings, pal)),
-        )
-        .child(
-            v_flex()
+            h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1p5()
+                .items_center()
+                .gap_4()
+                .px_4()
+                .py_3()
                 .child(
-                    h_flex()
-                        .min_w_0()
+                    div()
+                        .relative()
+                        .w(px(120.))
+                        .h(px(68.))
+                        .flex_none()
+                        .flex()
                         .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_subheading()
-                                .child(record.display_name.clone()),
-                        )
-                        .child(kind_badge(record.kind, pal)),
+                        .justify_center()
+                        .overflow_hidden()
+                        .opacity(if record.online { 1. } else { 0.38 })
+                        .when_some(glow, |this, (geom, color)| {
+                            this.child(super::glow_canvas(geom, color))
+                        })
+                        .child(device_image(record, light_enabled, light_settings, pal)),
                 )
-                .when_some(custom_model_subtitle(record), |column, model| {
-                    column.child(
-                        div()
-                            .truncate()
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .child(model),
-                    )
-                })
-                .child(connection_view(record, pal)),
+                .child(div().flex_none().w(px(1.)).h(px(68.)).bg(pal.rule_soft))
+                .child(card_identity(record, card_marks(state, record, active), pal).flex_1()),
         )
-        .child(
-            v_flex()
-                .min_w(rems(8.25))
-                .flex_none()
-                .items_end()
-                .gap_2()
-                .when_some(record.battery.as_ref(), |this, battery| {
-                    this.child(BatteryIndicator::status(battery, record.online))
-                })
-                .when(record.persistent, |this| {
-                    this.child(device_menu_button(record, pal))
-                }),
-        )
-        .active(gpui::Styled::shadow_2xs)
         .accessibility_label(record.display_name.clone())
         .aria_description(device_accessibility_description(record))
         .aria_selected(active)
         .cursor_pointer()
-        .hover(move |row| row.border_color(rgb(theme::ACCENT)).shadow_sm())
-        .focus_visible(move |row| row.border_color(rgb(theme::ACCENT)).shadow_sm())
+        .focus_visible(move |row| row.border_color(pal.ink))
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| {
                 this.open_device(record_key.clone(), cx);

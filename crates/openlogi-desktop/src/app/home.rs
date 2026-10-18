@@ -1,28 +1,26 @@
-//! The Home (device gallery) screen: its top bar, switchable grid/list/carousel
-//! layouts, and the loading/empty states shown before the agent reports an
-//! inventory.
+//! The Home (device gallery) screen: its title block, switchable
+//! grid/list/carousel layouts, and the loading/empty states shown before the
+//! agent reports an inventory.
 
 mod views;
 
-pub(super) use views::device_gallery;
-#[cfg(test)]
-pub(super) use views::ordered_device_indices;
+pub(super) use views::{device_gallery, ordered_device_indices};
 
 use std::sync::Arc;
 
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, Div, ElementId, Hsla, InteractiveElement,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    canvas, div, fill, img, point, prelude::FluentBuilder as _, px, svg,
+    IntoElement, ParentElement, Rems, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled, Window, canvas, div, fill, img, point, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Icon, IconName, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariant, ButtonVariants as _},
+    Icon, IconName, Selectable, WindowExt as _,
+    button::ButtonVariant,
     dialog::DialogButtonProps,
     h_flex,
     input::InputState,
-    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
+    menu::{DropdownMenu, PopupMenu, PopupMenuItem},
     tooltip::Tooltip,
     v_flex,
 };
@@ -31,22 +29,44 @@ use openlogi_core::device::{DeviceKind, DeviceTransports};
 use openlogi_core::hid::DeviceRoute;
 
 use super::AppView;
-use super::status::{loading_body, notice_body};
+use super::status::{loading_body, notice_body, notice_frame};
 use super::widgets::{
-    add_device_button, connectivity_dot, kind_label, route_label, settings_button,
+    add_device_button, connectivity_status, kind_label, meta_dot, primary_button, route_label,
+    settings_button, transport_mark,
 };
 use crate::features::lighting::visual as light_visual;
 use crate::services::assets::GlowGeometry;
 use crate::state::{AppState, DeviceRecord};
 use crate::ui::battery::{BatteryIndicator, glance_hint};
 use crate::ui::components::control_input;
-use crate::ui::theme::{self, ContentWidth, HEADER_H, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
 
-/// Home (gallery) top bar: title/count, the persisted layout switcher, Settings,
-/// and Add Device.
+/// Side inset of the Home sheet. The title block and the gallery share it, so
+/// the title and the first card start on one line.
+pub(super) const SHEET_PAD_X: Rems = rems(2.);
+/// Space above the title block's placard.
+const SHEET_PAD_TOP: Rems = rems(1.5);
+/// Width reserved for the `ACTIVE` word on every card, so the active card's
+/// meta row is laid out exactly like the others.
+const ACTIVE_SLOT_W: f32 = 40.;
+/// Edge of the reserved corner slot for a card's action menu.
+const MENU_SLOT: f32 = 22.;
+
+/// Home title block: the `00 / DEVICES` placard, the title, the
+/// device and connection counts as its lede, and the rule — with the layout
+/// switcher, Settings, and Add Device sitting on the lede's line at the right.
+/// Every line is always present and never wraps, so the block keeps one
+/// height and the gallery under it never shifts.
 pub(super) fn home_header(cx: &mut Context<AppView>) -> impl IntoElement {
     let pal = theme::palette(cx);
-    let device_count = AppState::try_read(cx).map_or(0, |state| state.devices().len());
+    let (device_count, connected_count) = AppState::try_read(cx).map_or((0, 0), |state| {
+        let devices = state.devices();
+        (
+            devices.len(),
+            devices.iter().filter(|record| record.online).count(),
+        )
+    });
     let current_mode = AppState::try_read(cx).map_or(DeviceViewMode::Grid, |state| {
         state.app_settings().device_view_mode
     });
@@ -56,30 +76,39 @@ pub(super) fn home_header(cx: &mut Context<AppView>) -> impl IntoElement {
     } else {
         tr!("device.device_count_plural", count => device_count)
     };
-    h_flex()
-        .h(px(HEADER_H))
+    let lede: SharedString = format!(
+        "{device_count_label} · {}",
+        tr!("device.connected_count", count => connected_count)
+    )
+    .into();
+    div()
+        .relative()
+        .flex_none()
         .w_full()
-        .px_5()
-        .gap_3()
-        .items_center()
-        .border_b_1()
-        .border_color(pal.border)
+        .px(SHEET_PAD_X)
+        .pt(SHEET_PAD_TOP)
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(div().text_heading().child(tr!("device.devices")))
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(device_count_label),
-                ),
+            dsm::title_block(
+                format!("00 / {}", tr!("device.devices")),
+                tr!("device.devices"),
+                Some(lede),
+                pal,
+            )
+            .whitespace_nowrap(),
         )
-        .child(views::device_view_switcher(current_mode, view))
-        .child(settings_button())
-        .child(add_device_button())
+        .child(
+            // Seated on the lede's line: the title block's rule sits 13 px
+            // (12 px of space and the rule itself) under the lede.
+            h_flex()
+                .absolute()
+                .right(SHEET_PAD_X)
+                .bottom(px(13.))
+                .items_center()
+                .gap(px(12.))
+                .child(views::device_view_switcher(current_mode, view, pal))
+                .child(settings_button(pal))
+                .child(add_device_button(pal)),
+        )
 }
 
 /// Opacity the lighting colour is painted at over the device image, in both the
@@ -148,16 +177,26 @@ pub(crate) fn glow_canvas(geom: Arc<GlowGeometry>, color: Hsla) -> impl IntoElem
     .size_full()
 }
 
-/// A device card in the Home grid and carousel: product image with the
-/// connectivity-and-battery glance in its corner, then the identity line and
-/// the transport it is reachable over.
-/// The `active` device keeps a persistent accent ring and faint fill; inactive
-/// cards gain the same ring on hover or keyboard focus.
-/// Returns an unstyled semantic button so the gallery can add its activation
-/// handler without giving up keyboard behavior.
+/// What a card says about a device beyond its record: whether it is the
+/// active device, and whether OpenLogi manages it.
+#[derive(Clone, Copy)]
+pub(super) struct CardMarks {
+    /// The functionally active device (hook bindings, DPI follow it).
+    pub active: bool,
+    /// "Manage this device" is on.
+    pub managed: bool,
+}
+
+/// A device card in the Home grid and carousel: a square ruled sheet with
+/// the photo stage, a hairline, the name, a mono identity line, and one mono
+/// meta row (connection, transport, battery, `ACTIVE`). The active card adds
+/// a 2 px ink rule along its top edge; every card reserves that rule, its
+/// `ACTIVE` slot and its menu slot, so no card is laid out differently from
+/// another. Returns an unstyled semantic button so the gallery can add its
+/// activation handler (and brackets) without giving up keyboard behaviour.
 fn device_card(
     record: &DeviceRecord,
-    enabled: bool,
+    marks: CardMarks,
     glow: Option<(Arc<GlowGeometry>, Hsla)>,
     light_enabled: bool,
     light_settings: LightSettings,
@@ -165,23 +204,23 @@ fn device_card(
 ) -> BaseButton {
     BaseButton::new((ElementId::from("device-card"), record.record_key()))
         .w_full()
-        .flex()
         .flex_col()
         .items_stretch()
-        .gap_3()
-        .p_4()
-        .rounded(pal.card_radius)
+        .justify_start()
         .border_1()
-        .border_color(device_ring(enabled))
-        .bg(pal.panel)
-        .shadow_xs()
+        .border_color(pal.border)
+        .bg(pal.page)
+        .child(active_rule(marks.active, pal))
         .child(
             div()
-                .relative()
                 .w_full()
                 .h(px(theme::GALLERY_PHOTO_H))
+                .px_4()
+                .pt_3()
+                .pb_2()
                 .child(
                     div()
+                        .relative()
                         .size_full()
                         .flex()
                         .items_center()
@@ -197,86 +236,132 @@ fn device_card(
                             this.child(glow_canvas(geom, color))
                         })
                         .child(device_image(record, light_enabled, light_settings, pal)),
-                )
-                // Outside the dimmed render, so an offline card's status
-                // stays legible.
+                ),
+        )
+        .child(dsm::rule_soft(pal))
+        .child(card_identity(record, marks, pal).px_4().pt_3().pb(px(14.)))
+}
+
+/// The 2 px rule that marks the active card. Every card reserves it; only the
+/// active one inks it.
+fn active_rule(active: bool, pal: Palette) -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .h(px(2.))
+        .when(active, |rule| rule.bg(pal.ink))
+}
+
+/// The identity block shared by the gallery card and the list row: the name
+/// (with the action-menu slot beside it), the mono identity line (with
+/// `□ UNMANAGED` when OpenLogi leaves the device alone), and the meta row.
+/// Three rows on every card, whatever the device reports.
+fn card_identity(record: &DeviceRecord, marks: CardMarks, pal: Palette) -> Div {
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .gap(px(6.))
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .gap_2()
                 .child(
                     div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .child(transport_glance(record, pal)),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_subheading()
+                        .text_color(pal.text_primary)
+                        .child(record.display_name.clone()),
                 )
-                .when_some(record.battery.as_ref(), |image, battery| {
-                    image.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right_0()
-                            .child(battery_glance(battery, record)),
-                    )
-                }),
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(MENU_SLOT))
+                        .when(record.persistent, |slot| {
+                            slot.child(device_menu_button(record, pal))
+                        }),
+                ),
         )
         .child(
-            v_flex().w_full().gap_2().child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_subheading()
-                                            .child(record.display_name.clone()),
-                                    )
-                                    .child(kind_badge(record.kind, pal)),
-                            )
-                            .when_some(custom_model_subtitle(record), |column, model| {
-                                column.child(
-                                    div()
-                                        .truncate()
-                                        .text_caption()
-                                        .text_color(pal.text_muted)
-                                        .child(model),
-                                )
-                            }),
-                    )
-                    .when(record.persistent, |row| {
-                        row.child(device_menu_button(record, pal))
-                    }),
-            ),
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    dsm::mono_label(identity_line(record), pal)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .when(!marks.managed, |line| {
+                    line.child(dsm::status(StatusMark::Off, tr!("device.unmanaged"), pal))
+                }),
+        )
+        .child(meta_row(record, marks.active, pal))
+}
+
+/// The mono identity line under the name: the device class, preceded by the
+/// model when the user has renamed the device.
+fn identity_line(record: &DeviceRecord) -> SharedString {
+    match custom_model_subtitle(record) {
+        Some(model) => format!("{model} · {}", kind_label(record.kind)).into(),
+        None => kind_label(record.kind).into(),
+    }
+}
+
+/// The card's mono meta row: `■ CONNECTED · ⌁ BOLT · 84%`, with the `ACTIVE`
+/// word right-aligned in a slot every card reserves.
+fn meta_row(record: &DeviceRecord, active: bool, pal: Palette) -> Div {
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            h_flex()
+                .min_w_0()
+                .overflow_hidden()
+                .items_center()
+                .gap(px(6.))
+                .child(connectivity_status(record.online, pal))
+                .child(meta_dot(pal))
+                .child(transport_glance(record, pal))
+                .child(meta_dot(pal))
+                .child(battery_glance(record, pal)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(ACTIVE_SLOT_W))
+                .flex()
+                .justify_end()
+                .when(active, |slot| {
+                    slot.child(dsm::mono_value(tr!("device.active"), pal))
+                }),
         )
 }
 
-/// Transport glyph in the card corner, colored by the transport itself —
-/// Bluetooth blue, receiver green, cable muted; the connectivity words ride
-/// its hover tip and the dimmed render already marks an offline card.
-fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
-    let path = if matches!(record.kind, DeviceKind::Camera) {
+/// The connection glyph for `record`: a camera is always on the cable.
+fn record_connection_icon(record: &DeviceRecord) -> &'static str {
+    if matches!(record.kind, DeviceKind::Camera) {
         "action-icons/usb.svg"
     } else {
         connection_icon_path(
             record.route.as_ref(),
             record.model_info.as_ref().map(|model| &model.transports),
         )
-    };
-    let color: Hsla = match path {
-        "action-icons/bluetooth.svg" | "action-icons/bolt.svg" | "action-icons/unifying.svg" => {
-            pal.text_primary
-        }
-        _ => pal.text_muted,
-    };
+    }
+}
+
+/// The transport glyph and its word, with the full connection summary
+/// (receiver, channel) on its hover tip.
+fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
     let hint: SharedString = format!(
         "{} · {}",
         if record.online {
@@ -290,46 +375,23 @@ fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
     div()
         .id((ElementId::from("transport-glance"), record.record_key()))
         .flex_none()
-        .child(svg().path(path).size_4().flex_none().text_color(color))
+        .child(transport_mark(record_connection_icon(record), pal))
         .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
 }
 
-/// [`BatteryIndicator::glance`] under a hover tip carrying the value and
-/// words the corner has no room for.
-fn battery_glance(
-    battery: &openlogi_core::device::BatteryInfo,
-    record: &DeviceRecord,
-) -> impl IntoElement {
+/// The battery as a mono value, with the status and last-known words on its
+/// hover tip. A device that reports no battery shows `—` in the same place.
+fn battery_glance(record: &DeviceRecord, pal: Palette) -> AnyElement {
+    let Some(battery) = record.battery.as_ref() else {
+        return dsm::mono_label("—", pal).flex_none().into_any_element();
+    };
     let hint: SharedString = glance_hint(battery, record.online).into();
     div()
         .id((ElementId::from("battery-glance"), record.record_key()))
         .flex_none()
-        .child(BatteryIndicator::glance(battery))
+        .child(BatteryIndicator::meta(battery, record.online))
         .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
-}
-
-fn device_ring(enabled: bool) -> Hsla {
-    if enabled {
-        gpui::transparent_black()
-    } else {
-        theme::accent()
-    }
-}
-
-/// The device class as a small pill riding the name line, in the outlined
-/// shape of the header's `status_badge`.
-pub(super) fn kind_badge(kind: DeviceKind, pal: Palette) -> impl IntoElement {
-    div()
-        .flex_none()
-        .px_1p5()
-        .py_0p5()
-        .rounded_full()
-        .border_1()
-        .border_color(pal.border)
-        .bg(pal.muted)
-        .text_caption()
-        .text_color(pal.text_muted)
-        .child(kind_label(kind))
+        .into_any_element()
 }
 
 /// The model name under a custom display name; `None` when the name already
@@ -355,56 +417,94 @@ pub(super) fn device_menu(
     // so deletion is only offered once it is offline.
     let deletable = record.persistent && !record.online;
     move |menu, _window, _cx| {
-        let menu = menu.item(
-            PopupMenuItem::new(tr!("common.rename_dialog"))
-                .icon(Icon::empty().path("action-icons/pencil.svg"))
-                .on_click({
-                    let record_key = record_key.clone();
-                    let custom_name = custom_name.clone();
-                    let model_name = model_name.clone();
-                    move |_, window, cx| {
-                        open_rename_dialog(
-                            window,
-                            cx,
-                            record_key.clone(),
-                            custom_name.clone(),
-                            model_name.clone(),
-                        );
-                    }
-                }),
-        );
+        let menu = menu.item(PopupMenuItem::new(tr!("common.rename_dialog")).on_click({
+            let record_key = record_key.clone();
+            let custom_name = custom_name.clone();
+            let model_name = model_name.clone();
+            move |_, window, cx| {
+                open_rename_dialog(
+                    window,
+                    cx,
+                    record_key.clone(),
+                    custom_name.clone(),
+                    model_name.clone(),
+                );
+            }
+        }));
         if !deletable {
             return menu;
         }
         menu.item(PopupMenuItem::separator()).item(
-            PopupMenuItem::new(tr!("device.delete_device_dialog"))
-                .icon(IconName::Delete)
-                .on_click({
-                    let record_key = record_key.clone();
-                    let display_name = display_name.clone();
-                    move |_, window, cx| {
-                        open_delete_confirmation(
-                            window,
-                            cx,
-                            record_key.clone(),
-                            display_name.clone(),
-                        );
-                    }
-                }),
+            PopupMenuItem::new(tr!("device.delete_device_dialog")).on_click({
+                let record_key = record_key.clone();
+                let display_name = display_name.clone();
+                move |_, window, cx| {
+                    open_delete_confirmation(window, cx, record_key.clone(), display_name.clone());
+                }
+            }),
         )
     }
 }
 
 /// The card corner's ellipsis button, opening the same menu the card offers
-/// on right-click.
+/// on right-click. Brackets on hover; inverted while its menu is open.
 pub(super) fn device_menu_button(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
-    Button::new((ElementId::from("device-menu"), record.record_key()))
-        .ghost()
-        .xsmall()
-        .text_color(pal.text_muted)
-        .icon(IconName::Ellipsis)
-        .dropdown_menu_with_anchor(Anchor::TopRight, device_menu(record))
+    let key = record.record_key();
+    dsm::bracketed(
+        format!("device-menu:{key}"),
+        pal,
+        MenuTrigger(
+            BaseButton::new((ElementId::from("device-menu"), key))
+                .size(px(MENU_SLOT))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .text_color(pal.text_muted)
+                .cursor_pointer()
+                .styles(move |styles| {
+                    styles.selected(move |style| style.bg(pal.inv_bg).text_color(pal.inv_fg))
+                })
+                .focus_visible(move |style| style.border_color(pal.ink))
+                .child(Icon::new(IconName::Ellipsis).size(px(14.))),
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, device_menu(record)),
+    )
 }
+
+/// An unstyled semantic button that can open a dropdown menu: the framework's
+/// own trigger is a styled button that fills on hover, which a datasheet
+/// never does. The popover marks it selected while the menu is open.
+#[derive(IntoElement)]
+struct MenuTrigger(BaseButton);
+
+impl Styled for MenuTrigger {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
+        self.0.style()
+    }
+}
+
+impl InteractiveElement for MenuTrigger {
+    fn interactivity(&mut self) -> &mut gpui::Interactivity {
+        self.0.interactivity()
+    }
+}
+
+impl Selectable for MenuTrigger {
+    fn selected(self, selected: bool) -> Self {
+        Self(self.0.selected(selected))
+    }
+
+    fn is_selected(&self) -> bool {
+        Selectable::is_selected(&self.0)
+    }
+}
+
+impl RenderOnce for MenuTrigger {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        self.0
+    }
+}
+
+impl DropdownMenu for MenuTrigger {}
 
 /// Confirm before forgetting a device: the record, its custom name, and its
 /// per-device settings all go.
@@ -473,37 +573,6 @@ fn open_rename_dialog(
                 }
             })
     });
-}
-
-fn connection_view(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .gap_1p5()
-        .items_center()
-        .text_caption()
-        .text_color(pal.text_muted)
-        .child(connectivity_dot(record.online, pal))
-        .child(if record.online {
-            tr!("device.connected")
-        } else {
-            tr!("device.offline")
-        })
-        .child("·")
-        .child(
-            svg()
-                .path(if matches!(record.kind, DeviceKind::Camera) {
-                    "action-icons/usb.svg"
-                } else {
-                    connection_icon_path(
-                        record.route.as_ref(),
-                        record.model_info.as_ref().map(|model| &model.transports),
-                    )
-                })
-                .size_3()
-                .flex_none(),
-        )
-        .child(div().min_w_0().truncate().child(connection_summary(record)))
 }
 
 fn connection_summary(record: &DeviceRecord) -> String {
@@ -621,8 +690,10 @@ pub(super) fn device_scanning_state(cx: &App) -> Div {
 /// regular snapshot.
 pub(super) fn scanning_unavailable_state(cx: &App) -> Div {
     notice_body(
+        tr!("common.unavailable"),
         tr!("agent.device_scanning_is_unavailable"),
         tr!("agent.device_scan_failure_description"),
+        None,
         cx,
     )
     .flex_1()
@@ -633,44 +704,37 @@ pub(super) fn scanning_unavailable_state(cx: &App) -> Div {
 /// Body shown when the agent has completed an enumeration and found no
 /// devices. The polling keeps running and `AppView`'s `AppState` observer
 /// swaps the device UI back in the moment one appears, so this is purely a
-/// wait-and-pair placeholder.
+/// wait-and-pair placeholder: an empty-state sheet whose one move is Add
+/// Device.
 pub(super) fn device_empty_state(cx: &App) -> Div {
     let pal = theme::palette(cx);
-    v_flex()
-        .flex_1()
-        .w_full()
-        .min_h_0()
-        .items_center()
-        .justify_center()
-        .gap_4()
-        .p_8()
-        .child(
-            Icon::new(IconName::Search)
-                .size_8()
-                .text_color(pal.text_muted),
-        )
-        .child(div().text_title().child(tr!("device.no_devices_connected")))
-        .child(
-            div()
-                .max_w(ContentWidth::Narrow.rems())
-                .text_body()
-                .text_center()
-                .child(tr!("device.device_connection_help")),
-        )
-        .child(
-            Button::new("empty-add-device")
-                .primary()
-                .icon(IconName::Plus)
-                .label(tr!("pairing.add_device"))
-                .on_click(|_, _, cx| crate::windows::add_device::open(cx)),
-        )
-        .child(
-            div()
-                .mt_1()
-                .max_w(ContentWidth::Narrow.rems())
-                .text_caption()
-                .text_center()
-                .text_color(pal.text_muted)
-                .child(tr!("device.quit_logi_options_hid_access")),
-        )
+    notice_frame(
+        StatusMark::Off,
+        tr!("device.device_count_plural", count => 0),
+        tr!("device.no_devices_connected"),
+        v_flex()
+            .gap(px(16.))
+            .child(
+                div()
+                    .text_body()
+                    .text_color(pal.text_muted)
+                    .child(tr!("device.device_connection_help")),
+            )
+            .child(h_flex().child(primary_button(
+                "empty-add-device",
+                tr!("pairing.add_device"),
+                pal,
+                |_, _, cx| crate::windows::add_device::open(cx),
+            )))
+            .child(
+                div()
+                    .text_caption()
+                    .text_color(pal.text_muted)
+                    .child(tr!("device.quit_logi_options_hid_access")),
+            ),
+        pal,
+    )
+    .flex_1()
+    .w_full()
+    .min_h_0()
 }

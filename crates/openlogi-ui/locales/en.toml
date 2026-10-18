@@ -50,6 +50,7 @@ preset = "Preset"
 remove_named_item = "Remove %{name}"
 enable = "Enable"
 not_now = "Not now"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Open OpenLogi"
@@ -131,6 +132,12 @@ quit_logi_options_hid_access = "Quit Logi Options+ first because both apps requi
 device = "Device"
 manage_this_device = "Manage this device"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Active profile"
@@ -393,6 +400,7 @@ relaunch_openlogi = "Relaunch OpenLogi"
 device_scanning_is_unavailable = "Device scanning is unavailable"
 device_scan_failure_description = "The background service couldn't scan for devices. Check its log for details."
 agent_restarted_during_pairing = "The background service restarted. Try pairing again."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Check for Updates…"
