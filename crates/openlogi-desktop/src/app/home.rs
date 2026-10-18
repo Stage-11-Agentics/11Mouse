@@ -40,7 +40,7 @@ use crate::state::{AppState, DeviceRecord};
 use crate::ui::battery::{BatteryIndicator, glance_hint};
 use crate::ui::components::control_input;
 use crate::ui::dsm;
-use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
+use crate::ui::theme::{self, ContentWidth, Palette, StatusMark, Typography as _};
 
 /// Side inset of the Home sheet. The title block and the gallery share it, so
 /// the title and the first card start on one line.
@@ -716,6 +716,7 @@ pub(super) fn device_empty_state(cx: &App) -> Div {
             .gap(px(16.))
             .child(
                 div()
+                    .max_w(ContentWidth::Narrow.rems())
                     .text_body()
                     .text_color(pal.text_muted)
                     .child(tr!("device.device_connection_help")),

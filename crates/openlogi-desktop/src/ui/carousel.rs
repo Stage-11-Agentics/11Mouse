@@ -227,7 +227,7 @@ fn arrow(
         } else {
             pal.text_primary
         })
-        .when(!disabled, |button| button.cursor_pointer())
+        .when(!disabled, gpui::Styled::cursor_pointer)
         .focus_visible(move |style| style.border_color(pal.ink))
         .child(Icon::new(icon).size_4())
         .when_some(on_select.filter(|_| !disabled), |this, handler| {

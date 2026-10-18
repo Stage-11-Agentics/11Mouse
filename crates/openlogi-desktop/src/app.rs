@@ -23,7 +23,7 @@ use crate::features::profiles::{AppCatalogPicker, ProfileIconCache};
 use crate::services::assets::user_cache_root;
 use crate::state::{AgentLink, AppState, DeviceRecord, StateEvent, StateEvents};
 use crate::ui::dsm;
-use crate::ui::theme::{self, StatusMark, Typography as _};
+use crate::ui::theme::{self, ContentWidth, StatusMark, Typography as _};
 
 pub(crate) mod deeplink;
 mod detail;
@@ -400,7 +400,7 @@ impl AppView {
     /// Open the device a [`PreviewOpen`] request names, on the requested tab.
     /// Deferred to after this frame, because opening a device updates
     /// [`AppState`], whose events land back on this view.
-    fn apply_preview(&self, preview: PreviewOpen, window: &Window, cx: &mut Context<Self>) {
+    fn apply_preview(preview: PreviewOpen, window: &Window, cx: &mut Context<Self>) {
         let record_key = AppState::try_read(cx).and_then(|state| {
             let index = *home::ordered_device_indices(state.devices()).get(preview.position)?;
             Some(state.devices()[index].record_key())
@@ -433,12 +433,14 @@ impl AppView {
                 .gap(px(16.))
                 .child(
                     div()
+                        .max_w(ContentWidth::Narrow.rems())
                         .text_body()
                         .text_color(pal.text_muted)
                         .child(tr!("permissions.accessibility_permission_description")),
                 )
                 .child(
                     div()
+                        .max_w(ContentWidth::Narrow.rems())
                         .text_body()
                         .text_color(pal.text_muted)
                         .child(tr!("permissions.accessibility_agent_instructions")),
@@ -595,7 +597,7 @@ impl Render for AppView {
             .map(|state| state.read(cx))
             .is_some_and(|s| !s.devices().is_empty());
         if has_device && let Some(preview) = self.preview.take() {
-            self.apply_preview(preview, window, cx);
+            Self::apply_preview(preview, window, cx);
         }
 
         // Resolve the route. A detail route lives only while its device is

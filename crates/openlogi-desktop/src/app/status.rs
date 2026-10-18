@@ -137,7 +137,13 @@ pub(super) fn notice_body(
         headline,
         v_flex()
             .gap(px(16.))
-            .child(div().text_body().text_color(pal.text_muted).child(caption))
+            .child(
+                div()
+                    .max_w(ContentWidth::Narrow.rems())
+                    .text_body()
+                    .text_color(pal.text_muted)
+                    .child(caption),
+            )
             .when_some(actions, |body, actions| {
                 body.child(h_flex().gap(px(12.)).child(actions))
             }),
