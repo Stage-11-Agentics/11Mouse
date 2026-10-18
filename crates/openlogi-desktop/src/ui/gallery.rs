@@ -1,18 +1,14 @@
 //! Debug-only gallery for reviewing shared controls without app runtime state.
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    Role, SharedString, Size, Styled, Window, WindowBounds, WindowOptions, div, px, rems,
+    App, AppContext as _, Bounds, ClickEvent, Context, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, Role, SharedString, Size, Styled, Window, WindowBounds,
+    WindowOptions, div, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Root, Selectable as _, Sizable as _, Theme,
-    ThemeMode, ThemeRegistry,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    scroll::ScrollableElement as _,
-    slider::Slider,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Root, Selectable as _, Theme, ThemeMode,
+    ThemeRegistry, h_flex, scroll::ScrollableElement as _, slider::Slider, v_flex,
 };
 use openlogi_core::brand::APP_ID;
 use openlogi_core::config::UiScale;
@@ -23,7 +19,11 @@ use super::carousel::Carousel;
 use super::choice_card::ChoiceCard;
 use super::commit_slider::{CommitSlider, SliderRange};
 use super::components::{MenuRow, PanelCard, PresetChip, ProfileTab, Toggle};
-use super::theme::{self, ContentWidth, OPENLOGI_DARK, OPENLOGI_LIGHT, Palette, Typography as _};
+use super::dsm;
+use super::theme::{
+    self, ContentWidth, OPENLOGI_DARK, OPENLOGI_LIGHT, Palette, SelectableStyle as _, StatusMark,
+    Typography as _,
+};
 
 const TITLE: &str = "OpenLogi Component Gallery";
 
@@ -96,9 +96,13 @@ struct ComponentGallery {
     profile_selected: usize,
     preset_selected: bool,
     carousel_selected: usize,
+    segment_selected: usize,
     slider: CommitSlider<u8>,
     slider_committed: u8,
 }
+
+/// The appearance modes the toolbar switches between, in segment order.
+const MODES: [ThemeMode; 2] = [ThemeMode::Light, ThemeMode::Dark];
 
 impl ComponentGallery {
     fn new(cx: &mut Context<Self>) -> Self {
@@ -118,73 +122,79 @@ impl ComponentGallery {
             profile_selected: 1,
             preset_selected: true,
             carousel_selected: 1,
+            segment_selected: 0,
             slider,
             slider_committed,
         }
     }
 
+    /// The gallery's title block, with the appearance and scale switches as
+    /// segmented controls on its lede line.
     fn toolbar(&self, pal: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let scale_view = cx.entity();
         let mode = self.mode;
         let scale = self.scale;
-        h_flex()
+        div()
+            .relative()
             .w_full()
-            .items_center()
-            .justify_between()
-            .flex_wrap()
-            .gap_4()
             .px_5()
-            .py_3()
-            .border_b_1()
-            .border_color(pal.border)
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().text_heading().child(TITLE))
-                    .child(
-                        div()
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .child("Debug-only · no config, IPC, or hardware"),
-                    ),
-            )
+            .pt_4()
+            .child(dsm::title_block(
+                "DEBUG / COMPONENTS",
+                "Component Gallery",
+                Some("Debug-only · no config, IPC, or hardware".into()),
+                pal,
+            ))
             .child(
                 h_flex()
-                    .items_center()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        Button::new("gallery-mode-light")
-                            .outline()
-                            .label("Light")
-                            .selected(mode == ThemeMode::Light)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.mode = ThemeMode::Light;
-                                Theme::change(ThemeMode::Light, Some(window), cx);
+                    .absolute()
+                    .right(rems(1.25))
+                    .bottom(px(13.))
+                    .gap(px(12.))
+                    .child(dsm::segmented(
+                        "gallery-mode",
+                        px(64.),
+                        vec![
+                            ("Light".into(), mode == ThemeMode::Light),
+                            ("Dark".into(), mode == ThemeMode::Dark),
+                        ],
+                        move |index, window, cx| {
+                            let Some(&mode) = MODES.get(index) else {
+                                return;
+                            };
+                            Theme::change(mode, Some(window), cx);
+                            view.update(cx, |this, cx| {
+                                this.mode = mode;
                                 cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("gallery-mode-dark")
-                            .outline()
-                            .label("Dark")
-                            .selected(mode == ThemeMode::Dark)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.mode = ThemeMode::Dark;
-                                Theme::change(ThemeMode::Dark, Some(window), cx);
-                                cx.notify();
-                            })),
-                    )
-                    .children(UiScale::ALL.map(|candidate| {
-                        Button::new(("gallery-scale", u32::from(candidate.percent())))
-                            .outline()
-                            .label(format!("{}%", candidate.percent()))
-                            .selected(scale == candidate)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                            });
+                        },
+                        pal,
+                    ))
+                    .child(dsm::segmented(
+                        "gallery-scale",
+                        px(56.),
+                        UiScale::ALL
+                            .iter()
+                            .map(|candidate| {
+                                (
+                                    SharedString::from(format!("{}%", candidate.percent())),
+                                    *candidate == scale,
+                                )
+                            })
+                            .collect(),
+                        move |index, window, cx| {
+                            let Some(&candidate) = UiScale::ALL.get(index) else {
+                                return;
+                            };
+                            theme::apply_scale(window, candidate);
+                            scale_view.update(cx, |this, cx| {
                                 this.scale = candidate;
-                                theme::apply_scale(window, candidate);
                                 cx.notify();
-                            }))
-                    })),
+                            });
+                        },
+                        pal,
+                    )),
             )
     }
 
@@ -193,23 +203,26 @@ impl ComponentGallery {
             .w_full()
             .items_start()
             .flex_wrap()
-            .gap_4()
+            .gap(px(24.))
             .child(self.choice_panel(pal, cx))
-            .child(self.toggle_panel(pal, cx))
-            .child(self.menu_panel(pal, cx))
-            .child(self.profile_panel(pal, cx))
+            .child(self.toggle_panel(cx))
+            .child(self.menu_panel(cx))
+            .child(self.profile_panel(cx))
             .child(self.preset_panel(pal, cx))
             .child(self.slider_panel(pal))
-            .child(Self::battery_panel(pal))
+            .child(Self::battery_panel())
     }
 
     fn choice_panel(&self, pal: Palette, cx: &mut Context<Self>) -> gpui::Div {
         gallery_panel(
+            "A",
             "ChoiceCard",
-            IconName::LayoutDashboard,
             v_flex()
-                .gap_2()
-                .child(
+                .gap(px(10.))
+                .px(px(6.))
+                .child(bracketed_choice(
+                    "gallery-choice-active",
+                    pal,
                     choice_card(
                         "gallery-choice-active",
                         "Primary choice",
@@ -220,8 +233,10 @@ impl ComponentGallery {
                         this.choice_selected = 0;
                         cx.notify();
                     })),
-                )
-                .child(
+                ))
+                .child(bracketed_choice(
+                    "gallery-choice-secondary",
+                    pal,
                     choice_card(
                         "gallery-choice-secondary",
                         "Secondary choice",
@@ -232,30 +247,24 @@ impl ComponentGallery {
                         this.choice_selected = 1;
                         cx.notify();
                     })),
-                )
+                ))
                 .child(
                     choice_card("gallery-choice-disabled", "Disabled choice", false, pal)
-                        .disabled(true),
+                        .disabled(true)
+                        .text_color(pal.text_dim),
                 ),
-            pal,
         )
     }
 
-    fn toggle_panel(&self, pal: Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let label = if self.toggle_selected {
-            "Enabled"
-        } else {
-            "Disabled"
-        };
+    fn toggle_panel(&self, cx: &mut Context<Self>) -> gpui::Div {
         gallery_panel(
+            "B",
             "Toggle",
-            IconName::Settings,
             v_flex()
                 .gap_3()
                 .child(
                     Toggle::new("gallery-toggle")
                         .selected(self.toggle_selected)
-                        .label(Some(SharedString::from(label)))
                         .on_change(cx.listener(|this, selected: &bool, _, cx| {
                             this.toggle_selected = *selected;
                             cx.notify();
@@ -264,25 +273,25 @@ impl ComponentGallery {
                 .child(
                     Toggle::new("gallery-toggle-disabled")
                         .selected(true)
-                        .label(Some(SharedString::from("Unavailable")))
+                        .label(Some(SharedString::from("N/A")))
                         .disabled(true),
                 ),
-            pal,
         )
     }
 
-    fn menu_panel(&self, pal: Palette, cx: &mut Context<Self>) -> gpui::Div {
+    fn menu_panel(&self, cx: &mut Context<Self>) -> gpui::Div {
         gallery_panel(
+            "C",
             "MenuRow",
-            IconName::Menu,
+            // Rows sit 6 px in from the list edge, so their brackets fit.
             v_flex()
                 .gap_1()
+                .px(px(6.))
                 .child(
                     MenuRow::new("gallery-menu-primary")
                         .role(Role::MenuItem)
                         .selected(self.menu_selected == 0)
                         .child("Primary action")
-                        .child(Icon::new(IconName::ChevronRight).size_3())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.menu_selected = 0;
                             cx.notify();
@@ -293,22 +302,20 @@ impl ComponentGallery {
                         .role(Role::MenuItem)
                         .selected(self.menu_selected == 1)
                         .child("Secondary action")
-                        .child(Icon::new(IconName::ChevronRight).size_3())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.menu_selected = 1;
                             cx.notify();
                         })),
                 ),
-            pal,
         )
     }
 
-    fn profile_panel(&self, pal: Palette, cx: &mut Context<Self>) -> gpui::Div {
+    fn profile_panel(&self, cx: &mut Context<Self>) -> gpui::Div {
         gallery_panel(
+            "D",
             "ProfileTab",
-            IconName::Eye,
             h_flex()
-                .gap_2()
+                .gap(px(8.))
                 .flex_wrap()
                 .child(
                     ProfileTab::new("gallery-profile-default", "Default")
@@ -327,67 +334,74 @@ impl ComponentGallery {
                         }))
                         .on_delete("gallery-profile-delete", |_, _, _| {}),
                 ),
-            pal,
         )
     }
 
     fn preset_panel(&self, pal: Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let active = self.preset_selected;
         gallery_panel(
+            "E",
             "PresetChip",
-            IconName::Cpu,
-            PresetChip::new("gallery-preset")
-                .selected(self.preset_selected)
-                .child(
-                    Button::new("gallery-preset-apply")
-                        .ghost()
-                        .xsmall()
-                        .label("800 DPI")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.preset_selected = !this.preset_selected;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    BaseButton::new("gallery-preset-remove")
-                        .accessibility_label("Remove preset")
-                        .px_1()
-                        .text_color(pal.text_muted)
-                        .child(Icon::new(IconName::Close).size_3()),
-                ),
-            pal,
+            h_flex().gap(px(8.)).child(
+                PresetChip::new("gallery-preset")
+                    .selected(active)
+                    .child(
+                        BaseButton::new("gallery-preset-apply")
+                            .accessibility_label("800")
+                            .h_full()
+                            .px(px(6.))
+                            .cursor_pointer()
+                            .child("800")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.preset_selected = !this.preset_selected;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        BaseButton::new("gallery-preset-remove")
+                            .accessibility_label("Remove preset")
+                            .h_full()
+                            .px(px(3.))
+                            .text_color(if active { pal.inv_fg } else { pal.text_muted })
+                            .child(Icon::new(IconName::Close).size(px(12.))),
+                    ),
+            ),
         )
     }
 
     fn slider_panel(&self, pal: Palette) -> gpui::Div {
         gallery_panel(
+            "F",
             "CommitSlider",
-            IconName::Sun,
             v_flex()
                 .gap_2()
-                .child(Slider::new(self.slider.slider()).horizontal())
                 .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(format!(
-                            "Showing {} · committed {}",
-                            self.slider.shown(self.slider_committed),
-                            self.slider_committed
+                    h_flex()
+                        .justify_between()
+                        .child(dsm::mono_label("Value", pal))
+                        .child(dsm::readout(
+                            format!("{}", self.slider.shown(self.slider_committed)),
+                            px(44.),
+                            pal,
                         )),
-                ),
-            pal,
+                )
+                .child(Slider::new(self.slider.slider()).horizontal())
+                .child(dsm::mono_label(
+                    format!("Committed {}", self.slider_committed),
+                    pal,
+                )),
         )
     }
 
-    fn battery_panel(pal: Palette) -> gpui::Div {
+    fn battery_panel() -> gpui::Div {
         let battery = |percentage, level, status| BatteryInfo {
             percentage,
             level,
             status,
         };
         gallery_panel(
+            "G",
             "BatteryIndicator",
-            IconName::Battery,
             v_flex()
                 .gap_3()
                 .child(BatteryIndicator::summary(&battery(
@@ -422,56 +436,152 @@ impl ComponentGallery {
                     BatteryLevel::Unknown,
                     BatteryStatus::Error,
                 ))),
-            pal,
         )
     }
 
-    fn carousel(&self, pal: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The sheet kit itself: the parts every screen is assembled from.
+    fn datasheet_panel(&self, pal: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let toggle_selected = self.toggle_selected;
+        PanelCard::new(
+            "Datasheet Mono",
+            Icon::empty(),
+            v_flex()
+                .w_full()
+                .gap(px(24.))
+                .child(dsm::title_block(
+                    "01 / SHEET",
+                    "Title block",
+                    Some("A placard, the title, a one-line lede, and a rule.".into()),
+                    pal,
+                ))
+                .child(dsm::zone_label("A", "Zone label", pal))
+                .child(
+                    v_flex()
+                        .w_full()
+                        .child(dsm::sheet_row(
+                            "Sheet row",
+                            Some("Label and help on the left, the control on the right.".into()),
+                            Toggle::new("gallery-sheet-toggle")
+                                .selected(toggle_selected)
+                                .on_change(cx.listener(|this, selected: &bool, _, cx| {
+                                    this.toggle_selected = *selected;
+                                    cx.notify();
+                                })),
+                            pal,
+                        ))
+                        .child(dsm::sheet_row_stacked(
+                            "Stacked sheet row",
+                            Some("A wide control under its label: a segmented control.".into()),
+                            dsm::segmented(
+                                "gallery-segmented",
+                                px(88.),
+                                ["Free spin", "Ratchet", "Auto"]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(index, label)| {
+                                        (SharedString::from(label), index == self.segment_selected)
+                                    })
+                                    .collect(),
+                                move |index, _, cx| {
+                                    view.update(cx, |this, cx| {
+                                        this.segment_selected = index;
+                                        cx.notify();
+                                    });
+                                },
+                                pal,
+                            ),
+                            pal,
+                        ))
+                        .child(dsm::fact_row(
+                            "Fact row",
+                            div().text_mono().child("046D:B034"),
+                            pal,
+                        )),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(24.))
+                        .child(dsm::status(StatusMark::On, "Connected", pal))
+                        .child(dsm::status(StatusMark::Live, "Needs you", pal))
+                        .child(dsm::status(StatusMark::Off, "Offline", pal))
+                        .child(dsm::readout("16000", px(44.), pal))
+                        .child(dsm::meter(16, 9, Some(9), px(6.), pal)),
+                )
+                .child(
+                    h_flex()
+                        .gap(px(12.))
+                        .child(sheet_button(
+                            "gallery-outline-button",
+                            "Outline",
+                            false,
+                            pal,
+                            |_, _, _| {},
+                        ))
+                        .child(sheet_button(
+                            "gallery-primary-button",
+                            "Primary",
+                            true,
+                            pal,
+                            |_, _, _| {},
+                        )),
+                ),
+        )
+        .index("H")
+    }
+
+    fn carousel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.carousel_selected;
         let view = cx.entity();
-        div().w_full().child(PanelCard::new(
-            "Carousel",
-            Icon::new(IconName::GalleryVerticalEnd).text_color(pal.text_muted),
-            div().w_full().h(rems(13.)).child(
-                Carousel::new("gallery-carousel", rems(12.))
-                    .len(4)
-                    .selected(selected)
-                    .render_item(move |index, selected, _, cx| {
-                        let pal = theme::palette(cx);
-                        let view = view.clone();
-                        ChoiceCard::new(
-                            ("gallery-carousel-card", index),
-                            format!("Card {}", index + 1),
-                        )
+        div().w_full().child(
+            PanelCard::new(
+                "Carousel",
+                Icon::empty(),
+                div().w_full().h(rems(13.)).child(
+                    Carousel::new("gallery-carousel", rems(12.))
+                        .len(4)
                         .selected(selected)
-                        .size_full()
-                        .p_3()
-                        .rounded(pal.card_radius)
-                        .border_1()
-                        .border_color(if selected {
-                            theme::accent()
-                        } else {
-                            pal.border
+                        .render_item(move |index, selected, _, cx| {
+                            let pal = theme::palette(cx);
+                            let view = view.clone();
+                            dsm::bracketed(
+                                format!("gallery-carousel-card:{index}"),
+                                pal,
+                                ChoiceCard::new(
+                                    ("gallery-carousel-card", index),
+                                    format!("Card {}", index + 1),
+                                )
+                                .selected(selected)
+                                .size_full()
+                                .p_3()
+                                .selected_border(selected, pal)
+                                .bg(pal.page)
+                                .selected_fill(selected, pal)
+                                .items_center()
+                                .justify_center()
+                                .text_body()
+                                .child(format!("Card {}", index + 1))
+                                .on_click(move |_, _, cx| {
+                                    view.update(cx, |this, cx| {
+                                        this.carousel_selected = index;
+                                        cx.notify();
+                                    });
+                                }),
+                            )
+                            .size_full()
+                            .into_any_element()
                         })
-                        .bg(pal.control)
-                        .items_center()
-                        .justify_center()
-                        .text_body()
-                        .child(format!("Card {}", index + 1))
-                        .on_click(move |_, _, cx| {
-                            view.update(cx, |this, cx| {
-                                this.carousel_selected = index;
-                                cx.notify();
-                            });
-                        })
-                        .into_any_element()
-                    })
-                    .on_select(cx.listener(|this, index: &usize, _, cx| {
-                        this.carousel_selected = *index;
-                        cx.notify();
-                    })),
-            ),
-        ))
+                        .on_select(cx.listener(|this, index: &usize, _, cx| {
+                            this.carousel_selected = *index;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .index("I"),
+        )
     }
 }
 
@@ -496,51 +606,84 @@ impl Render for ComponentGallery {
                         v_flex()
                             .w_full()
                             .max_w(ContentWidth::DoubleExtraLarge.rems())
-                            .gap_4()
+                            .gap(px(32.))
+                            .child(self.datasheet_panel(pal, cx))
                             .child(self.controls(pal, cx))
-                            .child(self.carousel(pal, cx)),
+                            .child(self.carousel(cx)),
                     ),
             )
     }
 }
 
+/// One component's zone in the gallery grid.
 fn gallery_panel(
+    index: &'static str,
     title: impl Into<SharedString>,
-    icon: IconName,
     content: impl IntoElement,
-    pal: Palette,
 ) -> gpui::Div {
     div()
         .w(rems(20.))
         .min_w(rems(18.))
         .flex_1()
-        .child(PanelCard::new(
-            title,
-            Icon::new(icon).text_color(pal.text_muted),
-            content,
-        ))
+        .child(PanelCard::new(title, Icon::empty(), content).index(index))
 }
 
+/// A selectable card: square, ruled, the chosen one inverted. The caller adds
+/// brackets for a card that can be clicked ([`bracketed_choice`]).
 fn choice_card(id: &'static str, label: &'static str, selected: bool, pal: Palette) -> ChoiceCard {
     ChoiceCard::new(id, label)
         .selected(selected)
         .w_full()
         .p_2()
-        .rounded(pal.control_radius)
-        .border_1()
-        .border_color(if selected {
-            theme::accent()
-        } else {
-            pal.border
-        })
-        .bg(pal.control)
-        .hover(move |style| style.bg(pal.control_hover))
-        .focus_visible(move |style| style.border_color(theme::accent()))
+        .selected_border(selected, pal)
+        .bg(pal.page)
+        .selected_fill(selected, pal)
+        .focus_visible(move |style| style.border_color(pal.ink))
         .gap_1()
         // A preview strip above the label: the stacked shape the settings
         // pickers rely on.
-        .child(div().h(px(6.)).rounded_full().bg(pal.border))
+        .child(div().h(px(6.)).bg(if selected { pal.inv_fg } else { pal.border }))
         .child(div().text_body().child(label))
+}
+
+/// Brackets around a clickable choice card while the pointer is over it.
+fn bracketed_choice(id: &'static str, pal: Palette, card: ChoiceCard) -> gpui::Div {
+    dsm::bracketed(format!("gallery-choice:{id}"), pal, card).w_full()
+}
+
+/// The sheet's button, as the app screens draw it: square, ruled or inverted,
+/// brackets on hover.
+fn sheet_button(
+    id: &'static str,
+    label: &'static str,
+    primary: bool,
+    pal: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    dsm::bracketed(
+        format!("gallery-button:{id}"),
+        pal,
+        BaseButton::new(ElementId::from(id))
+            .accessibility_label(label)
+            .h(px(theme::CONTROL_H))
+            .px(px(14.))
+            .border_1()
+            .border_color(if primary { pal.inv_bg } else { pal.border })
+            .bg(if primary { pal.inv_bg } else { pal.page })
+            .text_body()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if primary {
+                pal.inv_fg
+            } else {
+                pal.text_primary
+            })
+            .cursor_pointer()
+            .when(!primary, |button| {
+                button.focus_visible(move |style| style.border_color(pal.ink))
+            })
+            .child(label)
+            .on_click(on_click),
+    )
 }
 
 #[cfg(test)]
