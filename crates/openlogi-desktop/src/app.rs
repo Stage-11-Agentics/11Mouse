@@ -159,8 +159,8 @@ impl DetailTab {
 /// screenshots can open straight onto a device's detail tab:
 /// `device:<position>:<buttons|ring|pointer|device>`. The position counts
 /// gallery cards in the order the gallery shows them (connected first), from
-/// zero. Any other value is ignored here (the Settings window reads its own
-/// `settings:` specs).
+/// zero, in the first inventory snapshot that has any device. Any other value
+/// is ignored here; specs for other windows are not this view's concern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PreviewOpen {
     /// Zero-based position of the card in the gallery's order.

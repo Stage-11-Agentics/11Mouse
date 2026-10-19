@@ -16,8 +16,9 @@ use openlogi_core::device::{BatteryInfo, BatteryLevel, BatteryStatus};
 use super::dsm;
 use super::theme::{self, Palette, Typography as _};
 
-/// Box reserved for a battery readout: `100%` and `CHARGING` both fit, so the
-/// value swaps in place.
+/// Box reserved for a battery readout: `100%` fits, so the value swaps in
+/// place. A charging device with no reading yet shows `—` there and lets the
+/// glyph's bolt (and the summary's status word) say it is charging.
 const READOUT_W: f32 = 44.;
 
 /// True when a charging device has not supplied a usable percentage yet.
@@ -111,7 +112,7 @@ fn inline_readout(battery: &BatteryInfo, pal: Palette) -> impl IntoElement {
         .gap_2()
         .child(battery_glyph(battery, pal, GlyphSize::Compact))
         .child(
-            dsm::readout(value_label(battery), px(READOUT_W), pal)
+            dsm::readout(readout_label(battery), px(READOUT_W), pal)
                 .text_color(value_color(battery, true, pal)),
         )
 }
@@ -132,10 +133,10 @@ fn summary_readout(battery: &BatteryInfo, pal: Palette) -> impl IntoElement {
         .gap_3()
         .child(battery_glyph(battery, pal, GlyphSize::Summary))
         .child(
-            dsm::readout(value_label(battery), px(READOUT_W), pal)
+            dsm::readout(readout_label(battery), px(READOUT_W), pal)
                 .text_color(value_color(battery, true, pal)),
         )
-        .children(secondary_label(battery).map(|label| dsm::mono_label(label, pal)))
+        .children(status_word(battery).map(|word| dsm::mono_label(word, pal)))
 }
 
 fn value_label(battery: &BatteryInfo) -> String {
@@ -143,6 +144,29 @@ fn value_label(battery: &BatteryInfo) -> String {
         tr!("device.charging").to_string()
     } else {
         format!("{}%", battery.percentage)
+    }
+}
+
+/// The value as a boxed readout: the percentage, or `—` while a charging
+/// device has no reading yet.
+fn readout_label(battery: &BatteryInfo) -> String {
+    if battery_charging_no_reading(battery) {
+        "—".to_string()
+    } else {
+        format!("{}%", battery.percentage)
+    }
+}
+
+/// The word beside a summary readout: what the battery is doing, when it is
+/// anything but quietly discharging.
+fn status_word(battery: &BatteryInfo) -> Option<gpui::SharedString> {
+    match battery.status {
+        BatteryStatus::Charging | BatteryStatus::ChargingSlow => Some(tr!("device.charging")),
+        BatteryStatus::Full => Some(tr!("device.full")),
+        BatteryStatus::Error => Some(tr!("device.battery_error")),
+        BatteryStatus::Discharging | BatteryStatus::Unknown => {
+            battery_needs_attention(battery).then(|| tr!("device.low_battery"))
+        }
     }
 }
 
@@ -161,8 +185,8 @@ fn secondary_label(battery: &BatteryInfo) -> Option<gpui::SharedString> {
     }
 }
 
-/// Everything a [`BatteryIndicator::glance`] does not show — the value plus
-/// the status and last-known words — for its caller's hover tip.
+/// Everything a [`BatteryIndicator::meta`] value does not say — the status and
+/// last-known words beside the value — for its caller's hover tip.
 pub(crate) fn glance_hint(battery: &BatteryInfo, online: bool) -> String {
     match context_label(battery, online) {
         Some(context) => format!("{} · {context}", value_label(battery)),

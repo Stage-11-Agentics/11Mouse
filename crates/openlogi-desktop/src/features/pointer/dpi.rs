@@ -18,7 +18,7 @@ use gpui_component::{
 use openlogi_core::hid::{Dpi, DpiCapabilities};
 use tracing::debug;
 
-use super::rows::readout_row;
+use super::rows::{RowState, readout_row};
 use crate::state::{AppState, DeviceKey, DpiLoad, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::PresetChip;
@@ -179,7 +179,7 @@ impl Render for DpiPanel {
             .child(readout_row(
                 tr!("pointer.dpi"),
                 format!("{}", snapshot.dpi),
-                matches!(snapshot.status, DpiLoad::Ready(_)),
+                RowState::when(matches!(snapshot.status, DpiLoad::Ready(_))),
                 slider,
                 Some(range_label),
                 pal,

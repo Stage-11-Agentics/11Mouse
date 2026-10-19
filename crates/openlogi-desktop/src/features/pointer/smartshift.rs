@@ -24,7 +24,7 @@ use openlogi_core::hid::{
     SmartShiftAutoDisengage, SmartShiftMode, SmartShiftStatus, SmartShiftThreshold,
 };
 
-use super::rows::{frozen_track, readout_row};
+use super::rows::{RowState, frozen_track, readout_row};
 use crate::state::{
     AppState, DeviceKey, DeviceRecord, SmartShiftLoad, SmartShiftWriteStatus, StateEvent,
     StateEvents,
@@ -179,7 +179,7 @@ impl SmartShiftPanel {
         let sensitivity_row = readout_row(
             tr!("pointer.sensitivity"),
             format!("{display}"),
-            sensitivity_enabled,
+            RowState::when(sensitivity_enabled),
             if sensitivity_enabled {
                 Slider::new(self.threshold.slider())
                     .horizontal()
@@ -228,7 +228,7 @@ impl SmartShiftPanel {
         readout_row(
             tr!("pointer.thumb_wheel_sensitivity"),
             format!("{display}"),
-            true,
+            RowState::Adjustable,
             Slider::new(self.wheel_sensitivity.slider()).horizontal(),
             None,
             pal,

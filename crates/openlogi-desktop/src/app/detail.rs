@@ -198,6 +198,9 @@ fn detail_navigation(
         .border_color(pal.border)
         .bg(pal.sidebar)
         .py_3()
+        // Room for a hovered row's brackets, which reach 4 px past it, so the
+        // current row's inverted band never paints over them.
+        .gap(px(4.))
         .children(tabs.iter().copied().enumerate().map(|(index, tab)| {
             let selected = tab == active;
             let label = tab.label();

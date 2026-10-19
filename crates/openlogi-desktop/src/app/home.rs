@@ -383,7 +383,9 @@ fn record_connection_icon(record: &DeviceRecord) -> &'static str {
 }
 
 /// The transport glyph and its word, with the full connection summary
-/// (receiver, channel) on its hover tip.
+/// (receiver, channel) on its hover tip. A device the agent has no route to
+/// shows `—`: the glyph would only be a guess (the default mark for an
+/// unknown transport is Bluetooth), and the word must not assert it.
 fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
     let hint: SharedString = format!(
         "{} · {}",
@@ -395,10 +397,15 @@ fn transport_glance(record: &DeviceRecord, pal: Palette) -> impl IntoElement {
         connection_summary(record)
     )
     .into();
+    let known = record.route.is_some() || matches!(record.kind, DeviceKind::Camera);
     div()
         .id((ElementId::from("transport-glance"), record.record_key()))
         .flex_none()
-        .child(transport_mark(record_connection_icon(record), pal))
+        .child(if known {
+            transport_mark(record_connection_icon(record), pal)
+        } else {
+            dsm::mono_label("—", pal)
+        })
         .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
 }
 

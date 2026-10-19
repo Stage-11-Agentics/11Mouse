@@ -13,6 +13,27 @@ const SLIDER_BAND_H: f32 = 28.;
 /// Box reserved for a slider's readout: five mono digits.
 const READOUT_W: f32 = 44.;
 
+/// Whether a slider row can be adjusted right now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowState {
+    /// The slider is live.
+    Adjustable,
+    /// Nothing to move yet (or in this mode): the row reads in the frozen
+    /// colour and keeps its shape.
+    Frozen,
+}
+
+impl RowState {
+    /// [`Self::Adjustable`] when `adjustable`, [`Self::Frozen`] otherwise.
+    pub(super) const fn when(adjustable: bool) -> Self {
+        if adjustable {
+            Self::Adjustable
+        } else {
+            Self::Frozen
+        }
+    }
+}
+
 /// A ruled row for a value set on a slider: the label and the value's mono
 /// readout on one line, the slider band under them, an optional note under
 /// that, and a hairline. A row that cannot be adjusted right now reads in the
@@ -20,15 +41,14 @@ const READOUT_W: f32 = 44.;
 pub(super) fn readout_row(
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
-    adjustable: bool,
+    state: RowState,
     control: impl IntoElement,
     note: Option<AnyElement>,
     pal: Palette,
 ) -> gpui::Div {
-    let ink = if adjustable {
-        pal.text_primary
-    } else {
-        pal.text_dim
+    let ink = match state {
+        RowState::Adjustable => pal.text_primary,
+        RowState::Frozen => pal.text_dim,
     };
     v_flex()
         .w_full()
