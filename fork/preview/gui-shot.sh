@@ -16,7 +16,7 @@ BIN="$D/openlogi-desktop-preview"
 XDG_CONFIG_HOME="$D/cfg/$MODE" OPENLOGI_PREVIEW_OPEN="$SPEC" OPENLOGI_LOG="${OPENLOGI_LOG:-info}" \
   "$BIN" > "$OUT/$NAME.log" 2>&1 &
 PID=$!
-( sleep $((25 + EXTRA)); kill -9 "$PID" 2>/dev/null ) &   # hard self-termination
+( sleep $((25 + EXTRA)); kill -9 "$PID" 2>/dev/null ) >/dev/null 2>&1 &   # hard self-termination; stdout detached so a pipe reader never waits on it
 WATCHDOG=$!
 sleep $((4 + EXTRA))
 "$D/windows" pid "$PID" > "$OUT/$NAME.windows.json"
