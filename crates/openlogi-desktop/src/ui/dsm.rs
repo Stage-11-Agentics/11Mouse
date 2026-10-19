@@ -349,6 +349,32 @@ pub fn fact_row(key: impl Into<SharedString>, value: impl IntoElement, pal: Pale
         .child(rule_soft(pal))
 }
 
+/// A meter: a row of small square cells. Filled cells in ink, the live one in
+/// orange, the rest outlined. A level meter of 16, a readiness meter of 3.
+pub fn meter(count: usize, filled: usize, live: Option<usize>, cell: Pixels, pal: Palette) -> Div {
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.))
+        .children((0..count).map(|index| {
+            let square = div().flex_none().size(cell);
+            if live == Some(index) {
+                square.bg(theme::accent())
+            } else if index < filled {
+                square.bg(pal.ink)
+            } else {
+                square.border_1().border_color(pal.text_dim)
+            }
+        }))
+}
+
+/// The word for a value that may be absent, for callers that keep a fixed row
+/// count: an absent value is drawn as `—` rather than removing the row, so
+/// nothing jumps.
+pub fn dash_if_none(value: Option<SharedString>) -> SharedString {
+    value.unwrap_or_else(|| "—".into())
+}
+
 /// A boxed element: the plain 1 px edge every ruled surface shares.
 pub fn edged(inner: impl IntoElement, pal: Palette) -> Div {
     div().border_1().border_color(pal.border).child(inner)

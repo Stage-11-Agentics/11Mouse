@@ -29,7 +29,7 @@ use super::spacing::DynamicSpacing;
 // The accent lives in `openlogi-ui` so the overlay paints the same orange this
 // app does — it cannot depend on this crate. Re-exported so screens keep
 // reading it off `theme::`, beside the appearance-derived [`Palette`].
-pub use openlogi_ui::color::{ACCENT, accent};
+pub use openlogi_ui::color::accent;
 
 /// The mono face every label and number is set in. SF Mono is not a
 /// registered family on macOS, so GPUI cannot name it; JetBrains Mono is what
@@ -135,12 +135,9 @@ pub struct Palette {
     pub panel: Hsla,
     /// One step below the sheet: the margin (the settings sidebar).
     pub sidebar: Hsla,
-    /// Small control fill, no edge at rest (a chip).
+    /// Small control fill, no edge at rest (a chip). Hover never fills under
+    /// Datasheet Mono, so there is no hover variant: hover shows brackets.
     pub control: Hsla,
-    /// Hover fill for bespoke controls. Hover never fills under Datasheet
-    /// Mono, so this equals [`Self::control`]; kept as a named role so a theme
-    /// that does fill on hover still can.
-    pub control_hover: Hsla,
     /// Muted, non-interactive fill for tracks and disabled illustrations.
     pub muted: Hsla,
     /// 1 px edges, section and table rules.
@@ -162,14 +159,6 @@ pub struct Palette {
     pub inv_fg: Hsla,
     /// Hover brackets: ink at about 0.78.
     pub bracket_ink: Hsla,
-    /// Corner radius for the bespoke card / panel surfaces, derived from the
-    /// active gpui-component theme radius so the hand-painted cards follow the
-    /// Appearance → radius setting. Zero under Datasheet Mono.
-    pub card_radius: Pixels,
-    /// Corner radius for the small controls nested inside cards. The base
-    /// `cx.theme().radius`, i.e. the same radius the framework's own controls
-    /// use. Zero under Datasheet Mono.
-    pub control_radius: Pixels,
 }
 
 impl Palette {
@@ -248,7 +237,7 @@ fn normalize_theme_text_contrast(theme: &mut Theme) {
 /// with the selected theme exactly as the framework widgets do.
 ///
 /// - `page` ← `background`, `panel` ← `group_box`, `sidebar` ← `sidebar`
-/// - `control` / `control_hover` ← `secondary` / `secondary_hover`
+/// - `control` ← `secondary`
 /// - `muted` ← `muted`, `border` ← `border`, `rule_soft` ← `table.row.border`
 /// - `text_primary` ← `foreground`, `text_muted` ← `muted_foreground`
 /// - `ink` / `inv_bg` ← `foreground`, `inv_fg` ← `background`: inversion is
@@ -263,7 +252,6 @@ pub fn palette(cx: &App) -> Palette {
         panel: t.group_box,
         sidebar: t.sidebar,
         control: t.secondary,
-        control_hover: t.secondary_hover,
         muted: t.muted,
         border: t.border,
         rule_soft: t.table_row_border,
@@ -276,8 +264,6 @@ pub fn palette(cx: &App) -> Palette {
         inv_bg: ink,
         inv_fg: t.background,
         bracket_ink: ink.opacity(0.78),
-        card_radius: t.radius,
-        control_radius: t.radius,
     }
 }
 
