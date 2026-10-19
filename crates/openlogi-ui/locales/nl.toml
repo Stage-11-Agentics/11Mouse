@@ -50,6 +50,7 @@ preset = "Voorinstelling"
 remove_named_item = "%{name} verwijderen"
 enable = "Inschakelen"
 not_now = "Niet nu"
+action_required = "Action required"
 
 [app]
 open_openlogi = "OpenLogi openen"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Sluit eerst Logi Options+ af, omdat beide apps e
 device = "Apparaat"
 manage_this_device = "Dit apparaat beheren"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Actief profiel"
@@ -414,6 +421,7 @@ relaunch_openlogi = "OpenLogi opnieuw starten"
 device_scanning_is_unavailable = "Apparaten zoeken is niet beschikbaar"
 device_scan_failure_description = "De achtergrondservice kon niet naar apparaten zoeken. Raadpleeg het logboek voor details."
 agent_restarted_during_pairing = "De achtergrondservice is opnieuw gestart. Probeer het koppelen opnieuw."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Controleer op updates…"

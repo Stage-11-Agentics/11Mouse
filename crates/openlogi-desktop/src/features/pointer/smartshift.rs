@@ -12,14 +12,11 @@
 //! the current value through the agent when selection/inventory lifecycle
 //! events make a device active; this view only consumes the resulting cache.
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, IntoElement, ParentElement, Render, SharedString, Styled,
-    Subscription, Window, div, px, rgb,
+    AnyElement, App, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window,
+    div, px,
 };
-use gpui_component::{
-    Disableable as _, Selectable as _, button::Button, h_flex, slider::Slider, v_flex,
-};
+use gpui_component::{Disableable as _, Selectable as _, slider::Slider, v_flex};
 use openlogi_core::config::{
     SMARTSHIFT_AUTO_DISENGAGE_DEFAULT, SMARTSHIFT_MIN_AUTO_DISENGAGE, ThumbwheelSensitivity,
 };
@@ -27,15 +24,16 @@ use openlogi_core::hid::{
     SmartShiftAutoDisengage, SmartShiftMode, SmartShiftStatus, SmartShiftThreshold,
 };
 
+use super::rows::{RowState, frozen_track, readout_row};
 use crate::state::{
     AppState, DeviceKey, DeviceRecord, SmartShiftLoad, SmartShiftWriteStatus, StateEvent,
     StateEvents,
 };
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::Toggle;
-use crate::ui::section::section_label;
+use crate::ui::dsm;
 use crate::ui::status::{retry_line, status_line};
-use crate::ui::theme::{self, ACCENT, Palette, Typography as _};
+use crate::ui::theme::{self, Palette, Typography as _};
 
 /// Friendly slider range for the `autoDisengage` threshold. The wire field is
 /// `0x01`–`0xFE` (0.25 turn/s steps); the slider exposes the usable band
@@ -50,6 +48,8 @@ const THRESHOLD_MAX: SmartShiftThreshold = match SmartShiftThreshold::try_new(50
     Err(_) => panic!("valid maximum SmartShift slider threshold"),
 };
 const DEFAULT_THRESHOLD: SmartShiftThreshold = SMARTSHIFT_AUTO_DISENGAGE_DEFAULT;
+/// Fixed width of one wheel-mode cell: room for `FREE SPIN` in mono.
+const MODE_CELL_W: f32 = 88.;
 
 pub struct SmartShiftPanel {
     /// The auto-disengage threshold slider. Always constructed (range is
@@ -142,71 +142,66 @@ impl SmartShiftPanel {
             committed
         };
 
-        let mode_row = v_flex()
-            .gap_2()
-            .child(section_label(tr!("pointer.wheel_mode"), pal))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(mode_pill(
-                        tr!("pointer.free_spin"),
-                        !ratchet,
-                        SmartShiftStatus {
-                            mode: SmartShiftMode::Free,
-                            ..status
-                        },
-                    ))
-                    .child(mode_pill(
-                        tr!("pointer.ratchet"),
-                        ratchet,
-                        // `committed`, not the current setting: when the cached value is
-                        // `0xFF` (permanent ratchet) this resolves to the last
-                        // real threshold, so switching to ratchet mode doesn't
-                        // silently re-arm permanent ratchet behind the toggle.
-                        SmartShiftStatus {
-                            mode: SmartShiftMode::Ratchet,
-                            auto_disengage: SmartShiftAutoDisengage::Threshold(committed),
-                            ..status
-                        },
-                    )),
-            );
-
-        let value_color = if sensitivity_enabled {
-            rgb(ACCENT).into()
-        } else {
-            pal.text_muted
+        let free = SmartShiftStatus {
+            mode: SmartShiftMode::Free,
+            ..status
         };
-        let sensitivity_row = v_flex()
-            .gap_2()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .items_baseline()
-                    .child(section_label(tr!("pointer.sensitivity"), pal))
-                    .child(
-                        div()
-                            .text_body()
-                            .text_color(value_color)
-                            .child(format!("{display}")),
-                    ),
-            )
-            .when(sensitivity_enabled, |row| {
-                row.child(Slider::new(self.threshold.slider()).horizontal())
-            })
-            .when(!sensitivity_enabled, |row| row.child(disabled_track(pal)))
-            .child(
+        // `committed`, not the current setting: when the cached value is `0xFF`
+        // (permanent ratchet) this resolves to the last real threshold, so
+        // switching to ratchet mode doesn't silently re-arm permanent ratchet
+        // behind the toggle.
+        let ratchet_target = SmartShiftStatus {
+            mode: SmartShiftMode::Ratchet,
+            auto_disengage: SmartShiftAutoDisengage::Threshold(committed),
+            ..status
+        };
+        let mode_row = dsm::sheet_row(
+            tr!("pointer.wheel_mode"),
+            None,
+            dsm::segmented(
+                "smartshift-mode",
+                px(MODE_CELL_W),
+                vec![
+                    (tr!("pointer.free_spin"), !ratchet),
+                    (tr!("pointer.ratchet"), ratchet),
+                ],
+                // Each cell writes its own target, as the old pills did, even
+                // when it is the current mode.
+                move |index, _window, cx| {
+                    let target = if index == 0 { free } else { ratchet_target };
+                    AppState::update_smartshift(cx, target);
+                },
+                pal,
+            ),
+            pal,
+        );
+
+        let sensitivity_row = readout_row(
+            tr!("pointer.sensitivity"),
+            format!("{display}"),
+            RowState::when(sensitivity_enabled),
+            if sensitivity_enabled {
+                Slider::new(self.threshold.slider())
+                    .horizontal()
+                    .into_any_element()
+            } else {
+                frozen_track(pal).into_any_element()
+            },
+            Some(
                 div()
                     .text_caption()
                     .text_color(pal.text_muted)
-                    .child(tr!("pointer.smartshift_sensitivity_description")),
-            );
+                    .child(tr!("pointer.smartshift_sensitivity_description"))
+                    .into_any_element(),
+            ),
+            pal,
+        );
 
         let wheel_row = self.wheel_sensitivity_row(window, cx);
 
         let permanent_row = permanent_row(permanent, ratchet, restore_threshold, status, pal);
 
         v_flex()
-            .gap_4()
             .w_full()
             .child(mode_row)
             .child(sensitivity_row)
@@ -230,21 +225,14 @@ impl SmartShiftPanel {
             .unwrap_or(ThumbwheelSensitivity::DEFAULT);
         self.wheel_sensitivity.sync(committed, window, cx);
         let display = self.wheel_sensitivity.shown(committed);
-        v_flex()
-            .gap_2()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .items_baseline()
-                    .child(section_label(tr!("pointer.thumb_wheel_sensitivity"), pal))
-                    .child(
-                        div()
-                            .text_body()
-                            .text_color(rgb(ACCENT))
-                            .child(format!("{display}")),
-                    ),
-            )
-            .child(Slider::new(self.wheel_sensitivity.slider()).horizontal())
+        readout_row(
+            tr!("pointer.thumb_wheel_sensitivity"),
+            format!("{display}"),
+            RowState::Adjustable,
+            Slider::new(self.wheel_sensitivity.slider()).horizontal(),
+            None,
+            pal,
+        )
     }
 }
 
@@ -328,7 +316,7 @@ fn smartshift_write_feedback(
     }
 }
 
-/// The "Permanent ratchet" label + toggle row.
+/// The "Permanent ratchet" sheet row: label and help, the toggle on the right.
 fn permanent_row(
     permanent: bool,
     ratchet: bool,
@@ -336,60 +324,29 @@ fn permanent_row(
     status: SmartShiftStatus,
     pal: Palette,
 ) -> gpui::Div {
-    h_flex()
-        .justify_between()
-        .items_center()
-        .child(
-            v_flex()
-                .child(section_label(tr!("pointer.permanent_ratchet"), pal))
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(tr!("pointer.never_auto_switch_to_free_spin")),
-                ),
-        )
-        .child(
-            Toggle::new("smartshift-permanent")
-                .selected(permanent)
-                .disabled(!ratchet)
-                .on_change(move |permanent, _window, cx| {
-                    let auto_disengage = if *permanent {
-                        SmartShiftAutoDisengage::Permanent
-                    } else {
-                        SmartShiftAutoDisengage::Threshold(restore_threshold)
-                    };
-                    AppState::update_smartshift(
-                        cx,
-                        SmartShiftStatus {
-                            mode: SmartShiftMode::Ratchet,
-                            auto_disengage,
-                            ..status
-                        },
-                    );
-                }),
-        )
-}
-
-/// One wheel-mode pill. Clicking it writes `target` while preserving the
-/// device's current threshold + torque.
-fn mode_pill(label: SharedString, selected: bool, status: SmartShiftStatus) -> impl IntoElement {
-    let id = match status.mode {
-        SmartShiftMode::Free => "smartshift-mode-free",
-        SmartShiftMode::Ratchet => "smartshift-mode-ratchet",
-    };
-    Button::new(id)
-        .compact()
-        .label(label)
-        .selected(selected)
-        .on_click(move |_event, _window, cx| {
-            AppState::update_smartshift(cx, status);
-        })
-}
-
-/// A greyed bar standing in for the slider when sensitivity isn't adjustable.
-fn disabled_track(pal: Palette) -> gpui::Div {
-    div().w_full().h(px(6.)).rounded_full().bg(pal.border)
+    dsm::sheet_row(
+        tr!("pointer.permanent_ratchet"),
+        Some(tr!("pointer.never_auto_switch_to_free_spin")),
+        Toggle::new("smartshift-permanent")
+            .selected(permanent)
+            .disabled(!ratchet)
+            .on_change(move |permanent, _window, cx| {
+                let auto_disengage = if *permanent {
+                    SmartShiftAutoDisengage::Permanent
+                } else {
+                    SmartShiftAutoDisengage::Threshold(restore_threshold)
+                };
+                AppState::update_smartshift(
+                    cx,
+                    SmartShiftStatus {
+                        mode: SmartShiftMode::Ratchet,
+                        auto_disengage,
+                        ..status
+                    },
+                );
+            }),
+        pal,
+    )
 }
 
 /// Map a device-reported threshold into the slider's friendly band for display.

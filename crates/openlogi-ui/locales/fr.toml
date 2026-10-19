@@ -50,6 +50,7 @@ preset = "Préréglage"
 remove_named_item = "Supprimer %{name}"
 enable = "Activer"
 not_now = "Pas maintenant"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Ouvrir OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Vous utilisez Logi Options+ ? Quittez-le d’abo
 device = "Appareil"
 manage_this_device = "Gérer cet appareil"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Profil actif"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Relancer OpenLogi"
 device_scanning_is_unavailable = "La recherche d’appareils est indisponible"
 device_scan_failure_description = "Le service d’arrière-plan n’a pas pu rechercher d’appareils. Consultez son journal pour plus de détails."
 agent_restarted_during_pairing = "Le service d’arrière-plan a redémarré. Réessayez l’association."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Rechercher des mises à jour…"

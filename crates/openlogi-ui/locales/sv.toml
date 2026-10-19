@@ -50,6 +50,7 @@ preset = "Förinställning"
 remove_named_item = "Ta bort %{name}"
 enable = "Aktivera"
 not_now = "Inte nu"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Öppna OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Avsluta Logi Options+ först eftersom båda appa
 device = "Enhet"
 manage_this_device = "Hantera den här enheten"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Aktiv profil"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Starta om OpenLogi"
 device_scanning_is_unavailable = "Enhetssökning är inte tillgänglig"
 device_scan_failure_description = "Bakgrundstjänsten kunde inte söka efter enheter. Se dess logg för mer information."
 agent_restarted_during_pairing = "Bakgrundstjänsten startades om. Försök para ihop igen."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Sök efter uppdateringar…"

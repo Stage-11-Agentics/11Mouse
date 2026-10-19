@@ -6,22 +6,23 @@
 //! exposes exact device-supported values once the list is known.
 
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, px,
+    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
+    Styled, Subscription, Window, div, px,
 };
+use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Icon, IconName, Selectable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    Icon, IconName, Selectable as _, h_flex,
     slider::{Slider, SliderState},
     v_flex,
 };
 use openlogi_core::hid::{Dpi, DpiCapabilities};
 use tracing::debug;
 
+use super::rows::{RowState, readout_row};
 use crate::state::{AppState, DeviceKey, DpiLoad, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::PresetChip;
+use crate::ui::dsm;
 use crate::ui::status::{retry_line, status_line};
 use crate::ui::theme::{self, Palette, Typography as _};
 
@@ -160,11 +161,11 @@ impl Render for DpiPanel {
                     .map_or(*value, |state| state.normalize_active_dpi(*value));
                 let active = !already_highlighted && normalized == snapshot.dpi;
                 already_highlighted |= active;
-                preset_chip(idx, *value, active, &snapshot.presets)
+                preset_chip(idx, *value, active, &snapshot.presets, pal)
             })
             .collect();
 
-        let range_label = dpi_range_label(&snapshot.status, snapshot.reachable);
+        let range_label = dpi_range_label(&snapshot.status, snapshot.reachable, pal);
         let slider = slider_element(
             &snapshot.status,
             self.slider.as_ref().map(|current| current.slider.slider()),
@@ -174,47 +175,27 @@ impl Render for DpiPanel {
         );
 
         v_flex()
-            .gap_3()
             .w_full()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .items_baseline()
-                    .child(
-                        div()
-                            .text_body()
-                            .text_color(pal.text_muted)
-                            .child(tr!("pointer.dpi")),
-                    )
-                    .child(
-                        div()
-                            .text_body()
-                            .text_color(pal.text_primary)
-                            .child(format!("{}", snapshot.dpi)),
-                    ),
-            )
-            .child(slider)
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child(range_label),
-            )
+            .child(readout_row(
+                tr!("pointer.dpi"),
+                format!("{}", snapshot.dpi),
+                RowState::when(matches!(snapshot.status, DpiLoad::Ready(_))),
+                slider,
+                Some(range_label),
+                pal,
+            ))
             .child(
                 v_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .child(tr!("common.presets")),
-                    )
+                    .w_full()
+                    .gap(px(10.))
+                    .py(px(14.))
+                    .child(dsm::mono_label(tr!("common.presets"), pal))
                     .child(
                         h_flex()
-                            .gap_2()
+                            .gap(px(8.))
                             .flex_wrap()
                             .children(preset_chips)
-                            .child(add_preset_chip()),
+                            .child(add_preset_chip(pal)),
                     ),
             )
     }
@@ -242,29 +223,34 @@ fn dpi_panel_snapshot(cx: &mut Context<DpiPanel>) -> DpiPanelSnapshot {
         })
 }
 
-fn dpi_range_label(status: &DpiLoad, reachable: bool) -> AnyElement {
+/// The line under the DPI slider: the device's range and step in mono once it
+/// is known, otherwise what is happening instead, in prose.
+fn dpi_range_label(status: &DpiLoad, reachable: bool, pal: Palette) -> AnyElement {
+    let note = |text: gpui::SharedString| {
+        div()
+            .text_caption()
+            .text_color(pal.text_muted)
+            .child(text)
+            .into_any_element()
+    };
     match status {
-        DpiLoad::Ready(info) => h_flex()
-            .gap_1()
-            .child(format!(
-                "{}–{}",
+        DpiLoad::Ready(info) => dsm::mono_label(
+            format!(
+                "{}–{} · {}",
                 info.capabilities.min(),
-                info.capabilities.max()
-            ))
-            .child(Icon::empty().path("action-icons/dot.svg").size_3())
-            .child(tr!("pointer.dpi_step", step => info.capabilities.step_hint()))
-            .into_any_element(),
+                info.capabilities.max(),
+                tr!("pointer.dpi_step", step => info.capabilities.step_hint())
+            ),
+            pal,
+        )
+        .into_any_element(),
         DpiLoad::Unknown | DpiLoad::Loading if !reachable => {
-            tr!("pointer.dpi_range_device_offline").into_any_element()
+            note(tr!("pointer.dpi_range_device_offline"))
         }
-        DpiLoad::Unknown | DpiLoad::Loading => {
-            tr!("pointer.loading_device_dpi_range").into_any_element()
-        }
-        DpiLoad::Failed(message) => {
-            tr!("pointer.dpi_read_failed", message => message).into_any_element()
-        }
+        DpiLoad::Unknown | DpiLoad::Loading => note(tr!("pointer.loading_device_dpi_range")),
+        DpiLoad::Failed(message) => note(tr!("pointer.dpi_read_failed", message => message)),
         DpiLoad::Unsupported(message) => {
-            tr!("pointer.dpi_range_unavailable", message => message).into_any_element()
+            note(tr!("pointer.dpi_range_unavailable", message => message))
         }
     }
 }
@@ -318,21 +304,31 @@ fn slider_element(
 
 const CHIP_H: f32 = 28.;
 
-/// One DPI preset rendered as a chip. Clicking the chip writes that DPI to
-/// the device and updates `AppState.dpi`; the small × removes the preset.
-fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl IntoElement {
+/// One DPI preset as a chip: the value applies it, the small × removes it.
+/// The chip inverts while it is the current DPI and takes brackets on hover;
+/// the parts inside it do not fill.
+fn preset_chip(
+    idx: usize,
+    value: Dpi,
+    active: bool,
+    presets: &[Dpi],
+    pal: Palette,
+) -> impl IntoElement {
     let presets_for_remove: Vec<Dpi> = presets.to_vec();
+    let focus_ink = if active { pal.inv_fg } else { pal.ink };
     PresetChip::new(("dpi-preset-chip", idx))
         .selected(active)
         .child(
-            Button::new(("dpi-preset-apply", idx))
-                .compact()
-                .ghost()
-                .h_full()
-                .flex()
-                .items_center()
-                .label(format!("{value}"))
+            BaseButton::new(("dpi-preset-apply", idx))
+                .accessibility_label(format!("{value}"))
                 .selected(active)
+                .h_full()
+                .px(px(6.))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .cursor_pointer()
+                .focus_visible(move |style| style.border_color(focus_ink))
+                .child(format!("{value}"))
                 .on_click(move |_event, _window, cx| {
                     // Only apply once the supported DPI list is known, so the
                     // click writes a snapped, device-valid value — and can't be
@@ -346,10 +342,16 @@ fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl In
                 }),
         )
         .child(
-            Button::new(("dpi-preset-remove", idx))
-                .xsmall()
-                .ghost()
-                .icon(IconName::Close)
+            BaseButton::new(("dpi-preset-remove", idx))
+                .accessibility_label(tr!("common.remove_named_item", name => value.to_string()))
+                .h_full()
+                .px(px(3.))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .text_color(if active { pal.inv_fg } else { pal.text_muted })
+                .cursor_pointer()
+                .focus_visible(move |style| style.border_color(focus_ink))
+                .child(Icon::new(IconName::Close).size(px(12.)))
                 .on_click(move |_event, _window, cx| {
                     let mut next = presets_for_remove.clone();
                     if idx < next.len() {
@@ -360,22 +362,33 @@ fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl In
         )
 }
 
-/// "+" chip that snapshots `AppState.dpi` as a new preset.
-fn add_preset_chip() -> impl IntoElement {
-    Button::new("dpi-preset-add")
-        .compact()
-        .outline()
-        .h(px(CHIP_H))
-        .icon(IconName::Plus)
-        .label(tr!("common.add"))
-        .on_click(|_event, _window, cx| {
-            // Append the current DPI to the active device's preset list.
-            // Duplicates are allowed — the user might want the same value
-            // appearing at multiple cycle positions for muscle-memory reasons.
-            AppState::apply(cx, |state| {
-                let mut presets = state.dpi_presets();
-                presets.push(state.dpi());
-                state.commit_dpi_presets(presets)
-            });
-        })
+/// The edged `ADD` chip that snapshots `AppState.dpi` as a new preset.
+fn add_preset_chip(pal: Palette) -> impl IntoElement {
+    dsm::bracketed(
+        "dpi-preset-add",
+        pal,
+        BaseButton::new("dpi-preset-add")
+            .accessibility_label(tr!("common.add"))
+            .h(px(CHIP_H))
+            .px(px(10.))
+            .border_1()
+            .border_color(pal.border)
+            .bg(pal.page)
+            .text_mono()
+            .text_color(pal.text_primary)
+            .cursor_pointer()
+            .focus_visible(move |style| style.border_color(pal.ink))
+            .child(tr!("common.add").to_uppercase())
+            .on_click(|_event, _window, cx| {
+                // Append the current DPI to the active device's preset list.
+                // Duplicates are allowed — the user might want the same value
+                // appearing at multiple cycle positions for muscle-memory
+                // reasons.
+                AppState::apply(cx, |state| {
+                    let mut presets = state.dpi_presets();
+                    presets.push(state.dpi());
+                    state.commit_dpi_presets(presets)
+                });
+            }),
+    )
 }

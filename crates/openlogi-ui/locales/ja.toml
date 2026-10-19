@@ -50,6 +50,7 @@ preset = "プリセット"
 remove_named_item = "%{name} を削除"
 enable = "有効にする"
 not_now = "今はしない"
+action_required = "Action required"
 
 [app]
 open_openlogi = "OpenLogi を開く"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "両方のアプリが HID++ を排他的に使�
 device = "デバイス"
 manage_this_device = "このデバイスを管理"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "アクティブなプロファイル"
@@ -414,6 +421,7 @@ relaunch_openlogi = "OpenLogi を再起動"
 device_scanning_is_unavailable = "デバイススキャンを利用できません"
 device_scan_failure_description = "バックグラウンドサービスでデバイスを検索できませんでした。詳しくはログを確認してください。"
 agent_restarted_during_pairing = "バックグラウンドサービスが再起動しました。もう一度ペアリングしてください。"
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "アップデートを確認…"

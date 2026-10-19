@@ -50,6 +50,7 @@ preset = "Preset"
 remove_named_item = "Rimuovi %{name}"
 enable = "Abilita"
 not_now = "Non ora"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Apri OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Usi Logi Options+? Esci prima da lì, perché en
 device = "Dispositivo"
 manage_this_device = "Gestisci questo dispositivo"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Profilo attivo"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Riavvia OpenLogi"
 device_scanning_is_unavailable = "La ricerca dei dispositivi non è disponibile"
 device_scan_failure_description = "Il servizio in background non è riuscito a cercare i dispositivi. Controlla il suo log per i dettagli."
 agent_restarted_during_pairing = "Il servizio in background è stato riavviato. Riprova l'abbinamento."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Controlla aggiornamenti…"

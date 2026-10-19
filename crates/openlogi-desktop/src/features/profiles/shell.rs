@@ -1,27 +1,26 @@
 //! Reusable profile tabs and feature-independent controls.
 
 use gpui::{
-    App, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    StatefulInteractiveElement as _, Styled, Window, div, img, prelude::FluentBuilder as _, px,
+    App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, img, px,
 };
 use gpui_base::Button as BaseButton;
-use gpui_component::{
-    Icon, IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    popover::Popover,
-    spinner::Spinner,
-};
+use gpui_component::{Icon, IconName, Selectable as _, h_flex, popover::Popover};
 
 use super::catalog::{AppCatalogPicker, ApplicationIconState, ProfileIconCache};
 use super::picker::add_app_popover;
 use super::{ProfileChoice, ProfileScopeActions, ProfileScopeModel};
 use crate::features::binding_editor::{compact_panel, divider, title};
-use crate::ui::components::MenuRow;
-use crate::ui::theme::{self, Palette, SelectableStyle as _, Typography as _};
+use crate::ui::components::{MenuRow, ProfileTab};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, Typography as _};
 
-/// Icon edge inside single-line profile tabs.
-const TAB_ICON_EDGE: f32 = 18.;
+/// Height of the profile bar's chips and its two triggers, so the row reads
+/// as one line of placards.
+const BAR_CONTROL_H: f32 = 24.;
+/// Inset of the scrolling tab strip, so the brackets of the first and last
+/// chip stay inside its clip.
+const TAB_STRIP_INSET: f32 = 6.;
 
 /// Feature-independent profile switcher. Feature adapters provide the
 /// profiles and own selection/removal behavior through [`ProfileScopeActions`].
@@ -59,6 +58,9 @@ impl RenderOnce for ProfileScopeShell {
     }
 }
 
+/// The profile bar: a `PROFILE` placard, the profiles as square chips (the
+/// one being edited inverted), the bracketed add-app trigger, and the options
+/// trigger for a saved app profile. A ruled strip, never filled.
 fn profile_scope_content(shell: ProfileScopeShell, pal: Palette) -> impl IntoElement + use<> {
     let default_selected = shell.model.editing_app.is_none();
     let selected_profile = shell
@@ -81,61 +83,47 @@ fn profile_scope_content(shell: ProfileScopeShell, pal: Palette) -> impl IntoEle
             let selected = shell.model.editing_app.as_deref() == Some(profile.app.as_str());
             let app = profile.app.clone();
             let actions = shell.actions.clone();
-            profile_tab(
+            ProfileTab::new(
                 format!("{}:app:{}", shell.id_base, profile.app),
                 profile.name.clone(),
-                Some(application_mark(
-                    shell.icons.state(&profile.app),
-                    &profile.name,
-                    TAB_ICON_EDGE,
-                    pal,
-                )),
-                selected,
-                pal,
             )
+            .selected(selected)
             .on_click(move |_event, _window, cx| {
                 actions.select(Some(app.clone()), cx);
             })
         })
         .collect::<Vec<_>>();
     let default_actions = shell.actions.clone();
+    let options = selected_profile
+        .filter(|profile| profile.persisted)
+        .map(|profile| profile_options_popover(shell.id_base, profile, shell.actions.clone(), pal));
 
     h_flex()
         .flex_shrink_0()
         .w_full()
         .items_center()
-        .gap_2()
+        .gap(px(12.))
         .border_b_1()
         .border_color(pal.border)
-        .bg(pal.panel)
+        .bg(pal.page)
         .px_4()
-        .py_2()
-        .child(
-            div()
-                .flex_none()
-                .text_body()
-                .text_color(pal.text_muted)
-                .child(tr!("profiles.profile")),
-        )
+        .py(px(10.))
+        .child(dsm::mono_label(tr!("profiles.profile"), pal).flex_none())
         .child(
             h_flex()
                 .id(format!("{}:tabs-scroll", shell.id_base))
                 .flex_1()
                 .min_w_0()
                 .items_center()
-                .gap_1()
+                .gap(px(8.))
+                .px(px(TAB_STRIP_INSET))
                 .overflow_x_scroll()
                 .child(
-                    profile_tab(
-                        format!("{}:default", shell.id_base),
-                        tr!("common.default"),
-                        None,
-                        default_selected,
-                        pal,
-                    )
-                    .on_click(move |_event, _window, cx| {
-                        default_actions.select(None, cx);
-                    }),
+                    ProfileTab::new(format!("{}:default", shell.id_base), tr!("common.default"))
+                        .selected(default_selected)
+                        .on_click(move |_event, _window, cx| {
+                            default_actions.select(None, cx);
+                        }),
                 )
                 .children(profile_tabs),
         )
@@ -144,62 +132,29 @@ fn profile_scope_content(shell: ProfileScopeShell, pal: Palette) -> impl IntoEle
             shell.model.choices,
             shell.catalog,
             shell.icons,
-            shell.actions.clone(),
+            shell.actions,
             pal,
         ))
-        .when_some(
-            selected_profile.filter(|profile| profile.persisted),
-            |row, profile| {
-                row.child(profile_options_popover(
-                    shell.id_base,
-                    profile,
-                    shell.actions,
-                    pal,
-                ))
-            },
-        )
+        .children(options)
 }
 
-fn profile_tab(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<gpui::SharedString>,
-    leading: Option<gpui::Div>,
-    selected: bool,
-    pal: Palette,
-) -> BaseButton {
-    let label = label.into();
+/// A popover trigger in the profile bar: a square button at the chip height,
+/// inverted while its popover is open. Its 1 px edge is clear until the
+/// caller rules it. The caller wraps the popover in brackets.
+pub(super) fn bar_trigger(id: impl Into<ElementId>, pal: Palette) -> BaseButton {
     BaseButton::new(id)
-        .role(Role::Tab)
-        .selected(selected)
-        .accessibility_label(label.clone())
-        .aria_selected(selected)
-        .flex()
         .flex_none()
-        .items_center()
-        .gap_1p5()
-        .h(px(theme::CONTROL_H))
-        .px_2p5()
-        .rounded(pal.control_radius)
-        .cursor_pointer()
-        .text_body()
+        .h(px(BAR_CONTROL_H))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .bg(pal.page)
+        .text_caption()
         .text_color(pal.text_primary)
-        .selected_fill(selected, pal)
-        .hover(move |tab| {
-            tab.bg(if selected {
-                pal.control_hover
-            } else {
-                pal.control_hover
-            })
+        .cursor_pointer()
+        .styles(move |styles| {
+            styles.selected(move |style| style.bg(pal.inv_bg).text_color(pal.inv_fg))
         })
-        .focus_visible(move |tab| {
-            tab.bg(if selected {
-                pal.control_hover
-            } else {
-                pal.control_hover
-            })
-        })
-        .children(leading)
-        .child(label)
+        .focus_visible(move |style| style.border_color(pal.ink))
 }
 
 pub(super) fn application_mark(
@@ -215,25 +170,20 @@ pub(super) fn application_mark(
         .justify_center();
     match icon {
         ApplicationIconState::Ready(icon) => slot.child(img(icon).size(px(edge)).flex_none()),
-        ApplicationIconState::Loading => slot.child(
-            Spinner::new()
-                .with_size(px(edge * 0.6))
-                .color(pal.text_muted),
-        ),
+        // A resolve in flight: an empty ruled tile, still, so a list of
+        // loading rows never animates.
+        ApplicationIconState::Loading => slot.border_1().border_color(pal.rule_soft),
         ApplicationIconState::Missing => {
             let initial = name
                 .chars()
                 .find(|character| !character.is_whitespace())
-                .map_or_else(|| "?".to_string(), |character| character.to_string());
-            slot.rounded(px(edge / 4.))
-                .bg(pal.muted)
-                .map(|tile| {
-                    if edge < 24. {
-                        tile.text_caption()
-                    } else {
-                        tile.text_body()
-                    }
-                })
+                .map_or_else(
+                    || "?".to_string(),
+                    |character| character.to_uppercase().to_string(),
+                );
+            slot.border_1()
+                .border_color(pal.border)
+                .text_mono()
                 .text_color(pal.text_muted)
                 .child(initial)
         }
@@ -246,41 +196,40 @@ fn profile_options_popover(
     actions: ProfileScopeActions,
     pal: Palette,
 ) -> impl IntoElement {
-    Popover::new(format!("{id_base}:profile-options-popover"))
-        .anchor(gpui::Anchor::TopRight)
-        // `compact_panel` is the surface; the popover chrome would wrap it in
-        // a second padded, differently-rounded box.
-        .appearance(false)
-        .trigger(
-            Button::new(format!("{id_base}:profile-options"))
-                .ghost()
-                .xsmall()
-                .icon(IconName::Ellipsis),
-        )
-        .content(move |_state, _window, cx| {
-            let popover = cx.entity().downgrade();
-            let profile = profile.clone();
-            let actions = actions.clone();
-            compact_panel(pal)
-                .w(px(224.))
-                .child(title(tr!("profiles.profile_options"), pal))
-                .child(divider(pal))
-                .child(
-                    MenuRow::new(format!("{id_base}:remove-profile"))
-                        .role(Role::MenuItem)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(Icon::new(IconName::Close).size_4())
-                                .child(tr!("profiles.remove_profile_dialog")),
-                        )
-                        .on_click(move |_event, window, cx| {
-                            if let Some(popover) = popover.upgrade() {
-                                popover.update(cx, |state, cx| state.dismiss(window, cx));
-                            }
-                            actions.remove(profile.clone(), window, cx);
-                        }),
-                )
-        })
+    let trigger_id = SharedString::from(format!("{id_base}:profile-options"));
+    dsm::bracketed(
+        format!("{trigger_id}:brackets"),
+        pal,
+        Popover::new(format!("{id_base}:profile-options-popover"))
+            .anchor(gpui::Anchor::TopRight)
+            // `compact_panel` is the surface; the popover chrome would wrap it
+            // in a second padded box.
+            .appearance(false)
+            .trigger(
+                bar_trigger(trigger_id, pal)
+                    .w(px(BAR_CONTROL_H))
+                    .text_color(pal.text_muted)
+                    .child(Icon::new(IconName::Ellipsis).size(px(14.))),
+            )
+            .content(move |_state, _window, cx| {
+                let popover = cx.entity().downgrade();
+                let profile = profile.clone();
+                let actions = actions.clone();
+                compact_panel(pal)
+                    .w(px(224.))
+                    .child(title(tr!("profiles.profile_options"), pal))
+                    .child(divider(pal))
+                    .child(
+                        MenuRow::new(format!("{id_base}:remove-profile"))
+                            .role(Role::MenuItem)
+                            .child(div().child(tr!("profiles.remove_profile_dialog")))
+                            .on_click(move |_event, window, cx| {
+                                if let Some(popover) = popover.upgrade() {
+                                    popover.update(cx, |state, cx| state.dismiss(window, cx));
+                                }
+                                actions.remove(profile.clone(), window, cx);
+                            }),
+                    )
+            }),
+    )
 }

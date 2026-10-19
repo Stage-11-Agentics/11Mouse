@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    Anchor, Context, Entity, InteractiveElement, IntoElement, ParentElement, Role,
+    Anchor, Context, Entity, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement as _, Styled, UniformListScrollHandle, WeakEntity, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
@@ -16,11 +16,12 @@ use gpui_component::{
 };
 
 use super::catalog::{AppCatalogPicker, ApplicationIconState, ProfileIconCache};
-use super::shell::application_mark;
+use super::shell::{application_mark, bar_trigger};
 use super::{AddAppChoices, CatalogPresentation, ProfileChoice, ProfileScopeActions};
 use crate::features::binding_editor::{compact_panel, divider, title};
-use crate::ui::components::{MenuRow, control_button, control_input};
-use crate::ui::theme::{Palette, SelectableStyle as _, Typography as _};
+use crate::ui::components::{MenuRow, control_input};
+use crate::ui::dsm;
+use crate::ui::theme::{Palette, Typography as _};
 
 const APP_ROW_H: f32 = 44.;
 /// Icon tile edge inside picker rows: the height of the two-line text block,
@@ -36,16 +37,19 @@ pub(super) fn add_app_popover(
     pal: Palette,
 ) -> impl IntoElement {
     let catalog_on_open = catalog.clone();
-    Popover::new(format!("{id_base}:add-app-popover"))
+    let trigger_id = SharedString::from(format!("{id_base}:add-app-profile"));
+    let popover = Popover::new(format!("{id_base}:add-app-popover"))
         .anchor(Anchor::TopRight)
         // `compact_panel` is the surface; the popover chrome would wrap it in
-        // a second padded, differently-rounded box.
+        // a second padded box.
         .appearance(false)
         .trigger(
-            control_button(format!("{id_base}:add-app-profile"))
-                .outline()
-                .icon(IconName::Plus)
-                .label(tr!("profiles.add_app")),
+            bar_trigger(trigger_id.clone(), pal)
+                .accessibility_label(tr!("profiles.add_app"))
+                .px(px(10.))
+                .border_color(pal.border)
+                .whitespace_nowrap()
+                .child(tr!("profiles.add_app")),
         )
         .on_open_change(move |open, window, cx| {
             if *open {
@@ -63,7 +67,8 @@ pub(super) fn add_app_popover(
             add_app_content(
                 id_base, &choices, &catalog, &icons, &actions, pal, cx,
             )
-        })
+        });
+    dsm::bracketed(format!("{trigger_id}:brackets"), pal, popover)
 }
 
 fn add_app_content(
@@ -124,13 +129,10 @@ fn add_app_content(
         )
         .when(!recent_rows.is_empty(), |card| {
             card.child(
-                div()
+                dsm::mono_label(tr!("profiles.recent_applications"), pal)
                     .px_2()
                     .pt_2()
-                    .pb_1()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child(tr!("profiles.recent_applications")),
+                    .pb_1(),
             )
         })
         .children(recent_rows)
@@ -215,66 +217,59 @@ fn catalog_list(
         .vertical_scrollbar(scroll)
 }
 
+/// The disclosure that opens the full application catalog: a row with the
+/// chevron in an icon-wide slot, brackets on hover, no fill. Open reads in the
+/// primary colour, closed in the meta colour; the chevron says which.
 fn applications_toggle(
     id_base: &'static str,
     expanded: bool,
     catalog: Entity<AppCatalogPicker>,
     pal: Palette,
 ) -> impl IntoElement {
-    BaseButton::new(format!("{id_base}:all-applications-toggle"))
-        .role(Role::Button)
-        .aria_expanded(expanded)
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_start()
-        .gap_2()
-        .px_2()
-        .py_1p5()
-        .rounded(pal.control_radius)
-        .text_body()
-        // Muted while collapsed so the section control reads apart from the
-        // application rows; primary once open, over the accent fill.
-        .text_color(if expanded {
-            pal.text_primary
-        } else {
-            pal.text_muted
-        })
-        .selected_fill(expanded, pal)
-        .hover(move |button| {
-            button.bg(if expanded {
-                pal.control_hover
+    let id = SharedString::from(format!("{id_base}:all-applications-toggle"));
+    dsm::bracketed(
+        format!("{id}:brackets"),
+        pal,
+        BaseButton::new(id)
+            .role(Role::Button)
+            .aria_expanded(expanded)
+            .w_full()
+            .justify_start()
+            .gap_2()
+            .px_2()
+            .py_1p5()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .text_body()
+            .text_color(if expanded {
+                pal.text_primary
             } else {
-                pal.control_hover
+                pal.text_muted
             })
-        })
-        .focus_visible(move |button| {
-            button.bg(if expanded {
-                pal.control_hover
-            } else {
-                pal.control_hover
-            })
-        })
-        .child(
-            // The chevron sits centred in a row-icon-wide slot so the label
-            // starts where the application names below do.
-            h_flex()
-                .w(px(ROW_ICON_EDGE))
-                .flex_none()
-                .justify_center()
-                .child(
-                    Icon::new(if expanded {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .size_4(),
-                ),
-        )
-        .child(tr!("profiles.all_applications"))
-        .on_click(move |_event, _window, cx| {
-            catalog.update(cx, AppCatalogPicker::toggle_expanded);
-        })
+            .cursor_pointer()
+            .focus_visible(move |button| button.border_color(pal.ink))
+            .child(
+                // The chevron sits centred in a row-icon-wide slot so the label
+                // starts where the application names below do.
+                h_flex()
+                    .w(px(ROW_ICON_EDGE))
+                    .flex_none()
+                    .justify_center()
+                    .child(
+                        Icon::new(if expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size_4(),
+                    ),
+            )
+            .child(tr!("profiles.all_applications"))
+            .on_click(move |_event, _window, cx| {
+                catalog.update(cx, AppCatalogPicker::toggle_expanded);
+            }),
+    )
+    .w_full()
 }
 
 fn profile_matches_query(choice: &ProfileChoice, query: &str) -> bool {
@@ -306,9 +301,11 @@ fn application_row(
                             .min_w_0()
                             .child(div().truncate().text_body().child(choice.name))
                             .child(
+                                // A bundle identifier is case-sensitive: mono,
+                                // but not uppercased.
                                 div()
                                     .truncate()
-                                    .text_caption()
+                                    .text_mono()
                                     .text_color(pal.text_muted)
                                     .child(choice.app),
                             ),

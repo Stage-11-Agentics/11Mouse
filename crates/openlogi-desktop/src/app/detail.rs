@@ -1,25 +1,20 @@
-//! The device-detail screen: the header (back + name + section tabs), and the
-//! section bodies (Buttons, Keys, Pointer, Lighting, Camera, Device).
+//! The device-detail screen: the identity bar (back + name + battery +
+//! connection), the numbered section rail, and the section bodies (Buttons,
+//! Keys, Pointer, Lighting, Camera, Device).
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Rems, Role,
+    Context, InteractiveElement, IntoElement, ParentElement, Rems, Role, SharedString,
     StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{
-    Disableable as _, Icon, IconName, Selectable as _,
-    button::{Button, ButtonGroup},
-    description_list::{DescriptionItem, DescriptionList},
-    h_flex,
-    scroll::ScrollableElement as _,
-    switch::Switch,
-    v_flex,
+    Disableable as _, Icon, Selectable as _, h_flex, scroll::ScrollableElement as _, v_flex,
 };
 use openlogi_core::config::ScrollResolution;
 use openlogi_core::device::DeviceKind;
 use openlogi_core::hid::DeviceRoute;
 
-use super::widgets::{back_button, kind_label, route_label, sidebar_action, status_badge};
+use super::widgets::{back_button, connectivity_status, kind_label, outline_button, route_label};
 use super::{AppView, DetailTab};
 use crate::app::menu::file_url;
 use crate::features::action_ring::ActionRingPanel;
@@ -38,8 +33,10 @@ use crate::features::profiles::{
 use crate::state::{AppState, DeviceRecord, StateEvents};
 use crate::ui::battery::BatteryIndicator;
 use crate::ui::components::{PanelCard, Toggle};
+use crate::ui::dsm;
 use crate::ui::theme::{
-    self, ContentWidth, DETAIL_RAIL_W, HEADER_H, Palette, SCREEN_PAD, Typography as _,
+    self, ContentWidth, DETAIL_RAIL_W, HEADER_H, Palette, SCREEN_PAD, SelectableStyle as _,
+    StatusMark, Typography as _,
 };
 
 const CAMERA_PREVIEW_W: Rems = rems(32.125);
@@ -47,6 +44,12 @@ const CAMERA_CONTROLS_W: Rems = rems(31.25);
 const LIGHT_CONTROLS_W: Rems = rems(25.);
 const LIGHT_CONTROLS_MIN_W: Rems = rems(22.5);
 const POINTER_CARD_MIN_W: Rems = rems(20.75);
+/// Height of one numbered row in the section rail.
+const RAIL_ROW_H: f32 = 32.;
+/// Inset of a rail row from the rail's edges: room for its hover brackets.
+const RAIL_INSET: f32 = 8.;
+/// Fixed width of one wheel-resolution cell: room for `HIGH RESOLUTION`.
+const RESOLUTION_CELL_W: f32 = 104.;
 
 /// Compact device identity bar. Section navigation belongs to the workspace
 /// rail below; pairing belongs to the Devices screen, so neither competes with
@@ -69,7 +72,7 @@ pub(super) fn detail_header(
         .flex_shrink_0()
         .w_full()
         .px_5()
-        .gap_3()
+        .gap(px(16.))
         .items_center()
         .border_b_1()
         .border_color(pal.border)
@@ -77,14 +80,17 @@ pub(super) fn detail_header(
         .child(
             div()
                 .min_w_0()
-                .max_w(px(220.))
+                .max_w(px(320.))
                 .truncate()
                 .text_heading()
+                .text_color(pal.text_primary)
                 .child(name),
         )
         .child(div().flex_1())
         .children(battery)
-        .when_some(online, |this, online| this.child(status_badge(online, pal)))
+        .when_some(online, |this, online| {
+            this.child(connectivity_status(online, pal))
+        })
 }
 
 /// Long-lived child panels rendered by the device workspace.
@@ -139,21 +145,26 @@ pub(super) fn detail_content(
         .min_h_0()
         .w_full()
         .when(!online, |this| {
+            // A ruled row naming the state, not a banner: the square and the
+            // word, then the consequence in prose.
             this.child(
                 h_flex()
                     .flex_shrink_0()
                     .w_full()
                     .items_center()
-                    .gap_2()
+                    .gap(px(16.))
                     .border_b_1()
                     .border_color(pal.border)
-                    .bg(pal.panel)
                     .px_5()
                     .py_2()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child(Icon::new(IconName::Info).size_4())
-                    .child(tr!("device.device_offline_changes_pending")),
+                    .child(dsm::status(StatusMark::Off, tr!("device.offline"), pal))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_caption()
+                            .text_color(pal.text_muted)
+                            .child(tr!("device.device_offline_changes_pending")),
+                    ),
             )
         })
         .child(
@@ -168,9 +179,11 @@ pub(super) fn detail_content(
         )
 }
 
-/// Stable workspace navigation. Keeping the section names visible makes the
-/// device page scan like a settings workspace rather than a toolbar full of
-/// modes, while the selected fill supplies one strong location signal.
+/// Stable workspace navigation, drawn as the sheet's margin: numbered mono
+/// rows (`01 BUTTONS`), the current section inverted edge to edge, the others
+/// bracketed under the pointer. The rows sit [`RAIL_INSET`] in from the
+/// rail's edges so their brackets fit; the inverted band of the current row
+/// runs the full width behind it.
 fn detail_navigation(
     tabs: &[DetailTab],
     active: DetailTab,
@@ -181,72 +194,68 @@ fn detail_navigation(
         .w(px(DETAIL_RAIL_W))
         .h_full()
         .flex_shrink_0()
-        .gap_1()
         .border_r_1()
         .border_color(pal.border)
-        .bg(pal.panel)
-        .p_3()
+        .bg(pal.sidebar)
+        .py_3()
+        // Room for a hovered row's brackets, which reach 4 px past it, so the
+        // current row's inverted band never paints over them.
+        .gap(px(4.))
         .children(tabs.iter().copied().enumerate().map(|(index, tab)| {
             let selected = tab == active;
-            BaseButton::new(("detail-navigation", index))
+            let label = tab.label();
+            let row = BaseButton::new(("detail-navigation", index))
                 .role(Role::Tab)
                 .selected(selected)
-                .accessibility_label(tab.label())
+                .accessibility_label(label.clone())
                 .aria_selected(selected)
                 .w_full()
-                .flex()
-                .items_center()
+                .h(px(RAIL_ROW_H))
                 .justify_start()
-                .gap_2p5()
-                .px_3()
-                .py_2()
-                .rounded(pal.control_radius)
+                .gap(px(10.))
+                .px(px(RAIL_INSET))
+                .border_1()
+                .border_color(gpui::transparent_black())
                 .cursor_pointer()
-                .text_body()
-                .text_color(if selected {
-                    pal.text_primary
-                } else {
-                    pal.text_muted
-                })
-                .when(selected, |row| row.bg(pal.control))
-                .hover(move |row| {
-                    row.bg(if selected {
-                        pal.control_hover
-                    } else {
-                        pal.control_hover
-                    })
-                })
                 .focus_visible(move |row| {
-                    row.bg(if selected {
-                        pal.control_hover
-                    } else {
-                        pal.control_hover
-                    })
+                    row.border_color(if selected { pal.inv_fg } else { pal.ink })
                 })
                 .child(
-                    Icon::empty()
-                        .path(detail_tab_icon(tab))
-                        .size_4()
-                        .flex_none(),
+                    div()
+                        .flex_none()
+                        .text_placard()
+                        .text_color(if selected { pal.inv_fg } else { pal.text_dim })
+                        .child(format!("{:02}", index + 1)),
                 )
-                .child(tab.label())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_mono()
+                        .text_color(if selected {
+                            pal.inv_fg
+                        } else {
+                            pal.text_primary
+                        })
+                        .child(SharedString::from(label.to_uppercase())),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.active_tab = tab;
                     cx.notify();
-                }))
+                }));
+            // The current section is a state, not an action: it inverts and
+            // takes no brackets. One thing said at a time.
+            let row = if selected {
+                div().flex().w_full().child(row)
+            } else {
+                dsm::bracketed(format!("detail-navigation:{index}"), pal, row).w_full()
+            };
+            div()
+                .w_full()
+                .px(px(RAIL_INSET))
+                .selected_fill(selected, pal)
+                .child(row)
         }))
-}
-
-fn detail_tab_icon(tab: DetailTab) -> &'static str {
-    match tab {
-        DetailTab::Buttons => "action-icons/mouse-pointer-click.svg",
-        DetailTab::ActionsRing => "action-icons/layout-grid.svg",
-        DetailTab::Keys => "action-icons/keyboard.svg",
-        DetailTab::Pointer => "action-icons/gauge.svg",
-        DetailTab::Lighting | DetailTab::Light => "action-icons/palette.svg",
-        DetailTab::Camera => "action-icons/camera.svg",
-        DetailTab::Device => "action-icons/settings.svg",
-    }
 }
 
 /// Buttons tab: profile context above the selectable device canvas and fixed
@@ -303,9 +312,9 @@ fn action_ring_tab(
 }
 
 /// Pointer tab: the DPI panel, the SmartShift wheel controls, and the
-/// scroll-wheel preferences, each in a titled card. Use a responsive two-column
-/// grid that still fits the window's 720 px minimum width, so these short
-/// controls don't force a vertical scroll.
+/// scroll-wheel preferences, as zones A, B and C of one sheet. A responsive
+/// two-column grid that still fits the window's 720 px minimum width, so these
+/// short controls don't force a vertical scroll.
 fn pointer_tab(
     dpi_panel: &gpui::Entity<DpiPanel>,
     smartshift_panel: &gpui::Entity<SmartShiftPanel>,
@@ -317,22 +326,25 @@ fn pointer_tab(
         h_flex()
             .w_full()
             .items_stretch()
-            .gap_4()
+            .gap_x(px(32.))
+            .gap_y(px(24.))
             .flex_wrap()
             .child(pointer_grid_card(
                 PanelCard::new(
                     tr!("device.pointer_tuning"),
-                    Icon::empty().path("action-icons/gauge.svg"),
+                    Icon::empty(),
                     dpi_panel.clone().into_any_element(),
                 )
+                .index("A")
                 .fill(),
             ))
             .child(pointer_grid_card(
                 PanelCard::new(
                     tr!("pointer.smartshift"),
-                    Icon::empty().path("action-icons/refresh-cw.svg"),
+                    Icon::empty(),
                     smartshift_panel.clone().into_any_element(),
                 )
+                .index("B")
                 .fill(),
             ))
             .child(
@@ -345,10 +357,9 @@ fn pointer_tab(
 }
 
 fn pointer_grid_card(card: impl IntoElement) -> impl IntoElement {
-    // At 100%, two cards plus one 16 px gap fit exactly inside the 720 px
-    // window minimum after this tab's 20 px side insets, while still leaving a
-    // usable slider: 332·2 + 16 + 20·2 = 720. In rems, the whole relationship
-    // scales together.
+    // At 100%, two zones plus their gap fit inside the 720 px window minimum
+    // after this tab's 20 px side insets and the rail, while still leaving a
+    // usable slider. In rems, the whole relationship scales together.
     div()
         .min_w(POINTER_CARD_MIN_W)
         .flex_1()
@@ -383,9 +394,9 @@ enum HiresWheel {
     Nowhere,
 }
 
-/// Scrolling card: per-device native inversion and wheel-resolution controls.
-/// Pure config — no hardware read — so it is a plain settings block rather than
-/// an `Entity` panel like DPI / SmartShift.
+/// Scrolling zone: per-device native inversion and wheel-resolution controls
+/// as ruled sheet rows. Pure config — no hardware read — so it is a plain
+/// settings block rather than an `Entity` panel like DPI / SmartShift.
 fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
     let ScrollingFacts {
         inverted,
@@ -409,34 +420,18 @@ fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
     } else {
         tr!("pointer.scroll_inversion_unsupported")
     };
-    let inversion_row = h_flex()
-        .justify_between()
-        .items_center()
-        .gap_4()
-        .child(
-            v_flex()
-                .child(
-                    div()
-                        .text_body()
-                        .text_color(pal.text_primary)
-                        .child(tr!("pointer.invert_scroll_direction")),
-                )
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(inversion_description),
-                ),
-        )
-        .child(
-            Toggle::new("invert-scroll-toggle")
-                .selected(inverted)
-                .disabled(!inversion_supported)
-                .label((!inversion_supported).then(|| tr!("common.unavailable")))
-                .on_change(|inverted, _window, cx| {
-                    AppState::apply(cx, |state| state.commit_invert_scroll(*inverted));
-                }),
-        );
+    let inversion_row = dsm::sheet_row(
+        tr!("pointer.invert_scroll_direction"),
+        Some(inversion_description),
+        Toggle::new("invert-scroll-toggle")
+            .selected(inverted)
+            .disabled(!inversion_supported)
+            .label((!inversion_supported).then(|| tr!("common.unavailable")))
+            .on_change(|inverted, _window, cx| {
+                AppState::apply(cx, |state| state.commit_invert_scroll(*inverted));
+            }),
+        pal,
+    );
     let resolution_description = match hires {
         HiresWheel::Here => match resolution {
             None => tr!("pointer.wheel_resolution_device_default_description"),
@@ -450,91 +445,119 @@ fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
         }
         HiresWheel::Nowhere => tr!("pointer.wheel_resolution_unsupported"),
     };
-    let resolution_row = v_flex()
-        .gap_2()
-        .child(
-            v_flex()
-                .child(
-                    div()
-                        .text_body()
-                        .text_color(pal.text_primary)
-                        .child(tr!("pointer.wheel_resolution")),
-                )
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(resolution_description),
-                ),
-        )
-        .child(wheel_resolution_control(
-            resolution,
-            hires == HiresWheel::Here,
-        ));
+    let resolution_row = dsm::sheet_row_stacked(
+        tr!("pointer.wheel_resolution"),
+        Some(resolution_description),
+        wheel_resolution_control(resolution, hires == HiresWheel::Here, pal),
+        pal,
+    );
     PanelCard::new(
         tr!("pointer.scrolling"),
-        Icon::empty().path("action-icons/mouse.svg"),
-        v_flex().gap_4().child(inversion_row).child(resolution_row),
+        Icon::empty(),
+        v_flex().w_full().child(inversion_row).child(resolution_row),
     )
+    .index("C")
 }
 
-fn wheel_resolution_control(selected: Option<ScrollResolution>, enabled: bool) -> impl IntoElement {
-    let values = [
-        None,
-        Some(ScrollResolution::Low),
-        Some(ScrollResolution::High),
+/// The wheel-resolution values, in segment order.
+const RESOLUTIONS: [Option<ScrollResolution>; 3] = [
+    None,
+    Some(ScrollResolution::Low),
+    Some(ScrollResolution::High),
+];
+
+/// `DEVICE DEFAULT | STANDARD | HIGH RESOLUTION` as fixed-width segmented
+/// cells. Where the link offers no wheel-resolution control the same cells are
+/// drawn frozen: dim, unbracketed, and inert, so the row keeps its shape.
+fn wheel_resolution_control(
+    selected: Option<ScrollResolution>,
+    enabled: bool,
+    pal: Palette,
+) -> impl IntoElement {
+    let labels = [
+        tr!("pointer.device_default"),
+        tr!("pointer.standard"),
+        tr!("pointer.high_resolution"),
     ];
-    ButtonGroup::new("wheel-resolution")
-        .w_full()
-        .outline()
-        .disabled(!enabled)
-        .child(
-            Button::new("wheel-resolution-default")
-                .flex_1()
-                .label(tr!("pointer.device_default"))
-                .selected(selected.is_none()),
-        )
-        .child(
-            Button::new("wheel-resolution-low")
-                .flex_1()
-                .label(tr!("pointer.standard"))
-                .selected(selected == Some(ScrollResolution::Low)),
-        )
-        .child(
-            Button::new("wheel-resolution-high")
-                .flex_1()
-                .label(tr!("pointer.high_resolution"))
-                .selected(selected == Some(ScrollResolution::High)),
-        )
-        .on_click(move |indices, _window, cx| {
-            let Some(value) = indices.first().and_then(|index| values.get(*index)) else {
+    let cells: Vec<(SharedString, bool)> = labels
+        .into_iter()
+        .zip(RESOLUTIONS)
+        .map(|(label, value)| (label, value == selected))
+        .collect();
+    if !enabled {
+        return frozen_segmented(px(RESOLUTION_CELL_W), cells, pal).into_any_element();
+    }
+    dsm::segmented(
+        "wheel-resolution",
+        px(RESOLUTION_CELL_W),
+        cells,
+        move |index, _window, cx| {
+            let Some(value) = RESOLUTIONS.get(index) else {
                 return;
             };
             AppState::apply(cx, |state| state.commit_scroll_resolution(*value));
-        })
+        },
+        pal,
+    )
+    .into_any_element()
 }
 
-/// Lighting tab: the RGB controls (swatches, on/off, brightness) in a titled
-/// card. Shown when the device reports a lighting capability — see
+/// A segmented control that cannot be used right now: the same fixed cells
+/// and 1 px shared edges as [`dsm::segmented`], in the frozen colour, with no
+/// buttons and no brackets (brackets mark only things you can click).
+fn frozen_segmented(
+    cell_w: gpui::Pixels,
+    cells: Vec<(SharedString, bool)>,
+    pal: Palette,
+) -> impl IntoElement {
+    h_flex()
+        .flex_none()
+        .items_stretch()
+        .children(
+            cells
+                .into_iter()
+                .enumerate()
+                .map(|(index, (label, selected))| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(cell_w)
+                        .h(px(theme::CONTROL_H))
+                        .border_t_1()
+                        .border_b_1()
+                        .border_r_1()
+                        .when(index == 0, gpui::Styled::border_l_1)
+                        .border_color(pal.border)
+                        .when(selected, |cell| cell.bg(pal.muted))
+                        .text_placard()
+                        .text_color(pal.text_dim)
+                        .child(SharedString::from(label.to_uppercase()))
+                }),
+        )
+}
+
+/// Lighting tab: the RGB controls (swatches, on/off, brightness) as one zone.
+/// Shown when the device reports a lighting capability — see
 /// [`DetailTab::tabs_for`].
 fn lighting_tab(lighting_panel: &gpui::Entity<LightingPanel>) -> impl IntoElement {
     tab_body(
         ContentWidth::Small,
         PanelCard::new(
             tr!("device.lighting"),
-            Icon::new(IconName::Palette),
+            Icon::empty(),
             lighting_panel.clone().into_any_element(),
-        ),
+        )
+        .index("A"),
     )
 }
 
 /// Camera tab: the live webcam preview beside the device-level image controls,
-/// each in a titled card. Side by side at the default window width so every
-/// control is visible without scrolling; the cards wrap to a stacked column
-/// when the window is too narrow. The preview drives the capture session via
+/// as two zones. Side by side at the default window width so every control is
+/// visible without scrolling; the zones wrap to a stacked column when the
+/// window is too narrow. The preview drives the capture session via
 /// [`CameraPreview::set_target`] (called from `AppView`'s [`Render::render`](gpui::Render::render));
-/// the controls
-/// panel reads/writes UVC settings directly on the device.
+/// the controls panel reads/writes UVC settings directly on the device.
 fn camera_tab(
     camera_preview: &gpui::Entity<CameraPreview>,
     camera_controls: &gpui::Entity<CameraControlsPanel>,
@@ -546,26 +569,26 @@ fn camera_tab(
             .flex_wrap()
             .justify_center()
             .items_start()
-            .gap_3()
+            .gap(px(24.))
             .child(
-                div()
-                    .w(CAMERA_PREVIEW_W)
-                    .flex_shrink_0()
-                    .child(PanelCard::new(
+                div().w(CAMERA_PREVIEW_W).flex_shrink_0().child(
+                    PanelCard::new(
                         tr!("camera.camera"),
-                        Icon::new(IconName::Eye),
+                        Icon::empty(),
                         camera_preview.clone().into_any_element(),
-                    )),
+                    )
+                    .index("A"),
+                ),
             )
             .child(
-                div()
-                    .w(CAMERA_CONTROLS_W)
-                    .flex_shrink_0()
-                    .child(PanelCard::new(
+                div().w(CAMERA_CONTROLS_W).flex_shrink_0().child(
+                    PanelCard::new(
                         tr!("camera.camera_controls"),
-                        Icon::new(IconName::Settings),
+                        Icon::empty(),
                         camera_controls.clone().into_any_element(),
-                    )),
+                    )
+                    .index("B"),
+                ),
             ),
     )
 }
@@ -599,7 +622,7 @@ fn light_tab(
         ContentWidth::ExtraLarge,
         h_flex()
             .w_full()
-            .gap_4()
+            .gap(px(24.))
             .flex_wrap()
             .items_start()
             .child(light_visual::detail(
@@ -609,26 +632,27 @@ fn light_tab(
                 pal,
             ))
             .child(
-                div()
-                    .w(LIGHT_CONTROLS_W)
-                    .min_w(LIGHT_CONTROLS_MIN_W)
-                    .child(PanelCard::new(
+                div().w(LIGHT_CONTROLS_W).min_w(LIGHT_CONTROLS_MIN_W).child(
+                    PanelCard::new(
                         tr!("device.lighting"),
-                        Icon::new(IconName::Sun),
+                        Icon::empty(),
                         light_panel.clone().into_any_element(),
-                    )),
+                    )
+                    .index("A"),
+                ),
             ),
     )
 }
 
-/// Device tab: device details and configuration cards stacked.
+/// Device tab: the device's facts and its configuration as two zones of
+/// ruled tables.
 fn device_tab(cx: &mut Context<AppView>) -> impl IntoElement {
     let pal = theme::palette(cx);
     tab_body(
         ContentWidth::Small,
         v_flex()
             .w_full()
-            .gap_3()
+            .gap(px(32.))
             .child(device_details_card(pal, cx))
             .child(configuration_card(pal, cx)),
     )
@@ -648,7 +672,7 @@ fn device_details_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElem
             },
             |record| {
                 v_flex()
-                    .gap_3()
+                    .w_full()
                     .child(device_summary(
                         &record.display_name,
                         &record.model_name,
@@ -656,25 +680,20 @@ fn device_details_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElem
                         record.online,
                         pal,
                     ))
-                    .when_some(record.battery.as_ref(), |this, battery| {
-                        this.child(BatteryIndicator::summary(battery))
-                    })
-                    .child(device_description_list(record))
+                    .child(dsm::rule_soft(pal))
+                    .child(device_facts(record, pal))
                     .into_any_element()
             },
         );
 
-    PanelCard::new(
-        tr!("device.device_details"),
-        Icon::new(IconName::Info),
-        content,
-    )
+    PanelCard::new(tr!("device.device_details"), Icon::empty(), content).index("A")
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the configuration card is clearest as one declarative UI tree"
-)]
+/// A mono value for a facts table: counts, channels, keys, serials.
+fn mono_fact(value: impl Into<SharedString>) -> gpui::Div {
+    div().text_mono().whitespace_nowrap().child(value.into())
+}
+
 fn configuration_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
     let device_enabled = AppState::try_read(cx)
         .and_then(|state| {
@@ -702,70 +721,59 @@ fn configuration_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoEleme
         );
 
     let content = v_flex()
-        .gap_3()
+        .w_full()
+        .child(dsm::sheet_row(
+            tr!("device.manage_this_device"),
+            Some(tr!("actions.native_controls_when_disabled")),
+            Toggle::new("device-enabled")
+                .selected(device_enabled)
+                .on_change(|checked, _window, cx| {
+                    let enabled = *checked;
+                    AppState::apply(cx, |state| {
+                        state
+                            .current_record()
+                            .map(DeviceRecord::device_key)
+                            .map_or_else(StateEvents::none, |key| {
+                                state.commit_device_enabled(&key, enabled)
+                            })
+                    });
+                }),
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("profiles.active_profile"),
+            app_profile,
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("profiles.button_bindings"),
+            mono_fact(binding_count.to_string()),
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("profiles.gesture_bindings"),
+            mono_fact(gesture_count.to_string()),
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("pointer.dpi_presets"),
+            mono_fact(preset_count.to_string()),
+            pal,
+        ))
         .child(
             h_flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    v_flex()
-                        .child(div().text_body().child(tr!("device.manage_this_device")))
-                        .child(
-                            div()
-                                .text_caption()
-                                .text_color(pal.text_muted)
-                                .child(tr!("actions.native_controls_when_disabled")),
-                        ),
-                )
-                .child(
-                    Switch::new("device-enabled")
-                        .checked(device_enabled)
-                        .on_click(|checked, _window, cx| {
-                            let enabled = *checked;
-                            AppState::apply(cx, |state| {
-                                state
-                                    .current_record()
-                                    .map(DeviceRecord::device_key)
-                                    .map_or_else(StateEvents::none, |key| {
-                                        state.commit_device_enabled(&key, enabled)
-                                    })
-                            });
-                        }),
-                ),
-        )
-        .child(
-            DescriptionList::new()
-                .columns(1)
-                .label_width(px(118.))
-                .bordered(false)
-                .child(DescriptionItem::new(tr!("profiles.active_profile")).value(app_profile))
-                .child(
-                    DescriptionItem::new(tr!("profiles.button_bindings"))
-                        .value(binding_count.to_string()),
-                )
-                .child(
-                    DescriptionItem::new(tr!("profiles.gesture_bindings"))
-                        .value(gesture_count.to_string()),
-                )
-                .child(
-                    DescriptionItem::new(tr!("pointer.dpi_presets"))
-                        .value(preset_count.to_string()),
-                ),
-        )
-        .child(
-            h_flex()
-                .gap_2()
-                .pt_1()
-                .child(sidebar_action(
+                .gap(px(12.))
+                .pt(px(16.))
+                .child(outline_button(
                     "right-panel-settings",
-                    IconName::Settings,
                     tr!("app.settings"),
+                    pal,
                     |_event, _window, cx| crate::windows::settings::open(cx),
                 ))
-                .child(sidebar_action(
+                .child(outline_button(
                     "right-panel-config-folder",
-                    IconName::Folder,
                     tr!("profiles.config_folder"),
+                    pal,
                     |_event, _window, cx| {
                         if let Ok(path) = openlogi_core::paths::config_dir()
                             && let Some(url) = file_url(&path)
@@ -776,13 +784,11 @@ fn configuration_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoEleme
                 )),
         );
 
-    PanelCard::new(
-        tr!("device.configuration"),
-        Icon::new(IconName::Folder),
-        content,
-    )
+    PanelCard::new(tr!("device.configuration"), Icon::empty(), content).index("B")
 }
 
+/// The identity line that heads the facts: the name, the model and class in
+/// mono under it, and the connection state on the right.
 fn device_summary(
     name: &str,
     model_name: &str,
@@ -796,25 +802,31 @@ fn device_summary(
         format!("{model_name} · {}", kind_label(kind))
     };
     h_flex()
+        .w_full()
         .justify_between()
-        .gap_3()
+        .items_center()
+        .gap(px(16.))
+        .pb(px(12.))
         .child(
             v_flex()
-                .gap_1()
+                .gap(px(4.))
                 .flex_1()
                 .min_w_0()
-                .child(div().text_subheading().child(name.to_string()))
                 .child(
                     div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(subtitle),
-                ),
+                        .truncate()
+                        .text_subheading()
+                        .text_color(pal.text_primary)
+                        .child(name.to_string()),
+                )
+                .child(dsm::mono_label(subtitle, pal).truncate()),
         )
-        .child(status_badge(online, pal))
+        .child(connectivity_status(online, pal))
 }
 
-fn device_description_list(record: DeviceRecord) -> impl IntoElement {
+/// The device's facts as a ruled table. The rows a device can lack (serial,
+/// battery) stay in place with `—`, so two devices of one kind read alike.
+fn device_facts(record: DeviceRecord, pal: Palette) -> impl IntoElement {
     // Cameras are plain UVC over the cable — no HID++ route, and their slot is
     // a synthetic 0 that would only mislead next to real receiver slots.
     let is_camera = matches!(record.kind, DeviceKind::Camera);
@@ -823,24 +835,37 @@ fn device_description_list(record: DeviceRecord) -> impl IntoElement {
     } else {
         route_label(record.route.as_ref())
     };
-    let mut items = vec![DescriptionItem::new(tr!("device.connection")).value(connection)];
-    if matches!(
+    let on_receiver = matches!(
         record.route,
         Some(DeviceRoute::Bolt { .. } | DeviceRoute::Unifying { .. })
-    ) {
-        items.push(DescriptionItem::new(tr!("device.channel")).value(record.slot.to_string()));
-    }
-    items
-        .push(DescriptionItem::new(tr!("device.device_key")).value(elided_key(&record.config_key)));
-    if let Some(serial) = record.serial_number {
-        items.push(DescriptionItem::new(tr!("device.serial")).value(serial));
-    }
-
-    DescriptionList::new()
-        .columns(1)
-        .label_width(px(100.))
-        .bordered(false)
-        .children(items)
+    );
+    let battery = record.battery.as_ref().map_or_else(
+        || mono_fact("—").into_any_element(),
+        |battery| BatteryIndicator::summary(battery).into_any_element(),
+    );
+    v_flex()
+        .w_full()
+        .child(dsm::fact_row(tr!("device.connection"), connection, pal))
+        .when(on_receiver, |table| {
+            table.child(dsm::fact_row(
+                tr!("device.channel"),
+                mono_fact(record.slot.to_string()),
+                pal,
+            ))
+        })
+        .child(dsm::fact_row(
+            tr!("device.device_key"),
+            mono_fact(elided_key(&record.config_key)),
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("device.serial"),
+            mono_fact(dsm::dash_if_none(
+                record.serial_number.map(SharedString::from),
+            )),
+            pal,
+        ))
+        .child(dsm::fact_row(tr!("device.battery"), battery, pal))
 }
 
 /// Show long machine keys (a camera's config key embeds the OS device path)

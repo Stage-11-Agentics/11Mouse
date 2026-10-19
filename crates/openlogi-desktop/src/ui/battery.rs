@@ -2,16 +2,24 @@
 //!
 //! The device gallery, detail header, and device-information panel all use
 //! this component so charge thresholds, status labels, and the cold-start
-//! charging state stay visually consistent.
+//! charging state stay visually consistent. Datasheet Mono: the glyph is a
+//! square cell with an ink fill, values are mono, and only a battery that
+//! needs the user (low, critical, faulty) takes the orange.
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder,
-    RenderOnce, Styled, Window, canvas, point, prelude::FluentBuilder as _, px, quad, size,
+    App, Bounds, Hsla, IntoElement, ParentElement, PathBuilder, RenderOnce, Styled, Window, canvas,
+    fill, outline, point, px, size,
 };
 use gpui_component::h_flex;
 use openlogi_core::device::{BatteryInfo, BatteryLevel, BatteryStatus};
 
+use super::dsm;
 use super::theme::{self, Palette, Typography as _};
+
+/// Box reserved for a battery readout: `100%` fits, so the value swaps in
+/// place. A charging device with no reading yet shows `—` there and lets the
+/// glyph's bolt (and the summary's status word) say it is charging.
+const READOUT_W: f32 = 44.;
 
 /// True when a charging device has not supplied a usable percentage yet.
 ///
@@ -41,13 +49,12 @@ pub(crate) struct BatteryIndicator {
 #[derive(Clone, Copy)]
 enum Presentation {
     Inline,
-    Glance,
-    Status { online: bool },
+    Meta { online: bool },
     Summary,
 }
 
 impl BatteryIndicator {
-    /// A terse glyph and value for the device-detail title bar.
+    /// The glyph and a mono readout, for the device-detail title bar.
     pub(crate) fn inline(battery: &BatteryInfo) -> Self {
         Self {
             battery: battery.clone(),
@@ -55,20 +62,13 @@ impl BatteryIndicator {
         }
     }
 
-    /// The tersest readout — glyph and value only — for a card corner whose
-    /// context rides a hover tip (see [`Self::status`]).
-    pub(crate) fn glance(battery: &BatteryInfo) -> Self {
+    /// The value alone, in mono, for a gallery card's meta row. Its context
+    /// (charging, last known) rides the caller's hover tip, see
+    /// [`glance_hint`].
+    pub(crate) fn meta(battery: &BatteryInfo, online: bool) -> Self {
         Self {
             battery: battery.clone(),
-            presentation: Presentation::Glance,
-        }
-    }
-
-    /// A gallery-card readout with status and last-known context.
-    pub(crate) fn status(battery: &BatteryInfo, online: bool) -> Self {
-        Self {
-            battery: battery.clone(),
-            presentation: Presentation::Status { online },
+            presentation: Presentation::Meta { online },
         }
     }
 
@@ -86,12 +86,23 @@ impl RenderOnce for BatteryIndicator {
         let pal = theme::palette(cx);
         match self.presentation {
             Presentation::Inline => inline_readout(&self.battery, pal).into_any_element(),
-            Presentation::Glance => glance_readout(&self.battery, pal).into_any_element(),
-            Presentation::Status { online } => {
-                status_readout(&self.battery, online, pal).into_any_element()
+            Presentation::Meta { online } => {
+                meta_readout(&self.battery, online, pal).into_any_element()
             }
             Presentation::Summary => summary_readout(&self.battery, pal).into_any_element(),
         }
+    }
+}
+
+/// The value's ink: orange when the battery needs the user, the meta colour
+/// for a last-known value, the primary text colour otherwise.
+fn value_color(battery: &BatteryInfo, online: bool, pal: Palette) -> Hsla {
+    if !online {
+        pal.text_muted
+    } else if needs_user(battery_tone(battery)) {
+        theme::accent()
+    } else {
+        pal.text_primary
     }
 }
 
@@ -99,69 +110,33 @@ fn inline_readout(battery: &BatteryInfo, pal: Palette) -> impl IntoElement {
     h_flex()
         .items_center()
         .gap_2()
-        .text_caption()
-        .child(battery_glyph(battery, pal, GlyphSize::Compact, pal.page))
+        .child(battery_glyph(battery, pal, GlyphSize::Compact))
         .child(
-            gpui::div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal.text_primary)
-                .child(value_label(battery)),
+            dsm::readout(readout_label(battery), px(READOUT_W), pal)
+                .text_color(value_color(battery, true, pal)),
         )
 }
 
-fn glance_readout(battery: &BatteryInfo, pal: Palette) -> impl IntoElement {
-    h_flex()
-        .items_center()
-        .gap_2()
-        .text_caption()
-        .child(battery_glyph(battery, pal, GlyphSize::Compact, pal.panel))
-    // The number is hidden for now — the glyph's fill carries it, and
-    // [`glance_hint`] repeats it on hover. Re-enable if the glyph alone
-    // proves too coarse.
-    // .child(
-    //     gpui::div()
-    //         .font_weight(FontWeight::MEDIUM)
-    //         .text_color(pal.text_primary)
-    //         .child(value_label(battery)),
-    // )
+fn meta_readout(battery: &BatteryInfo, online: bool, pal: Palette) -> impl IntoElement {
+    gpui::div()
+        .text_placard()
+        .whitespace_nowrap()
+        .text_color(value_color(battery, online, pal))
+        .child(value_label(battery).to_uppercase())
 }
 
-fn status_readout(battery: &BatteryInfo, online: bool, pal: Palette) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap_2()
-        .text_caption()
-        .child(battery_glyph(battery, pal, GlyphSize::Compact, pal.panel))
-        .child(
-            gpui::div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal.text_primary)
-                .child(value_label(battery)),
-        )
-        .when_some(context_label(battery, online), |row, label| {
-            row.child(gpui::div().text_color(pal.text_muted).child(label))
-        })
-}
-
+/// The glyph at its larger size, the readout, and the status word when there
+/// is one to say (charging, full, low, faulty).
 fn summary_readout(battery: &BatteryInfo, pal: Palette) -> impl IntoElement {
     h_flex()
-        .w_full()
         .items_center()
-        .gap_4()
-        .child(battery_glyph(battery, pal, GlyphSize::Summary, pal.panel))
+        .gap_3()
+        .child(battery_glyph(battery, pal, GlyphSize::Summary))
         .child(
-            gpui::div()
-                .text_heading()
-                .text_color(pal.text_primary)
-                .child(value_label(battery)),
+            dsm::readout(readout_label(battery), px(READOUT_W), pal)
+                .text_color(value_color(battery, true, pal)),
         )
-        .child(
-            gpui::div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(summary_label(battery)),
-        )
+        .children(status_word(battery).map(|word| dsm::mono_label(word, pal)))
 }
 
 fn value_label(battery: &BatteryInfo) -> String {
@@ -169,6 +144,29 @@ fn value_label(battery: &BatteryInfo) -> String {
         tr!("device.charging").to_string()
     } else {
         format!("{}%", battery.percentage)
+    }
+}
+
+/// The value as a boxed readout: the percentage, or `—` while a charging
+/// device has no reading yet.
+fn readout_label(battery: &BatteryInfo) -> String {
+    if battery_charging_no_reading(battery) {
+        "—".to_string()
+    } else {
+        format!("{}%", battery.percentage)
+    }
+}
+
+/// The word beside a summary readout: what the battery is doing, when it is
+/// anything but quietly discharging.
+fn status_word(battery: &BatteryInfo) -> Option<gpui::SharedString> {
+    match battery.status {
+        BatteryStatus::Charging | BatteryStatus::ChargingSlow => Some(tr!("device.charging")),
+        BatteryStatus::Full => Some(tr!("device.full")),
+        BatteryStatus::Error => Some(tr!("device.battery_error")),
+        BatteryStatus::Discharging | BatteryStatus::Unknown => {
+            battery_needs_attention(battery).then(|| tr!("device.low_battery"))
+        }
     }
 }
 
@@ -187,8 +185,8 @@ fn secondary_label(battery: &BatteryInfo) -> Option<gpui::SharedString> {
     }
 }
 
-/// Everything a [`BatteryIndicator::glance`] does not show — the value plus
-/// the status and last-known words — for its caller's hover tip.
+/// Everything a [`BatteryIndicator::meta`] value does not say — the status and
+/// last-known words beside the value — for its caller's hover tip.
 pub(crate) fn glance_hint(battery: &BatteryInfo, online: bool) -> String {
     match context_label(battery, online) {
         Some(context) => format!("{} · {context}", value_label(battery)),
@@ -202,24 +200,6 @@ fn context_label(battery: &BatteryInfo, online: bool) -> Option<String> {
         (true, None) => Some(tr!("device.last_known_battery").to_string()),
         (false, Some(status)) => Some(status.to_string()),
         (false, None) => None,
-    }
-}
-
-fn summary_label(battery: &BatteryInfo) -> gpui::SharedString {
-    if battery_charging_no_reading(battery) {
-        return tr!("device.battery");
-    }
-    match battery.status {
-        BatteryStatus::Charging | BatteryStatus::ChargingSlow => tr!("device.charging"),
-        BatteryStatus::Full => tr!("device.full"),
-        BatteryStatus::Error => tr!("device.battery_error"),
-        BatteryStatus::Discharging | BatteryStatus::Unknown => {
-            if battery_needs_attention(battery) {
-                tr!("device.low_battery")
-            } else {
-                tr!("device.battery")
-            }
-        }
     }
 }
 
@@ -250,12 +230,21 @@ fn battery_tone(battery: &BatteryInfo) -> BatteryTone {
     }
 }
 
+/// Whether a battery in `tone` needs the user: low, critical, or faulty.
+const fn needs_user(tone: BatteryTone) -> bool {
+    matches!(
+        tone,
+        BatteryTone::Low | BatteryTone::Critical | BatteryTone::Error
+    )
+}
+
 fn tone_color(tone: BatteryTone, pal: Palette) -> Hsla {
-    match tone {
-        // No green, amber or red: a healthy or charging cell is ink, and only
-        // a cell that needs the user (low, critical, faulty) takes the orange.
-        BatteryTone::Charging | BatteryTone::Full | BatteryTone::Normal => pal.ink,
-        BatteryTone::Low | BatteryTone::Critical | BatteryTone::Error => theme::accent(),
+    // No green, amber or red: a healthy or charging cell is ink, and only a
+    // cell that needs the user takes the orange.
+    if needs_user(tone) {
+        theme::accent()
+    } else {
+        pal.ink
     }
 }
 
@@ -284,7 +273,6 @@ enum GlyphMark {
 #[derive(Clone, Copy)]
 struct GlyphPaint {
     percentage: Option<u8>,
-    track: Hsla,
     fill: Hsla,
     outline: Hsla,
     mark: GlyphMark,
@@ -292,12 +280,7 @@ struct GlyphPaint {
     mark_contrast: Hsla,
 }
 
-fn battery_glyph(
-    battery: &BatteryInfo,
-    pal: Palette,
-    glyph_size: GlyphSize,
-    background: Hsla,
-) -> impl IntoElement {
+fn battery_glyph(battery: &BatteryInfo, pal: Palette, glyph_size: GlyphSize) -> impl IntoElement {
     let tone = battery_tone(battery);
     let color = tone_color(tone, pal);
     let mark = match battery.status {
@@ -309,12 +292,11 @@ fn battery_glyph(
     };
     let paint = GlyphPaint {
         percentage: (!battery_charging_no_reading(battery)).then_some(battery.percentage),
-        track: pal.muted,
         fill: color,
-        outline: pal.text_muted.opacity(0.78),
+        outline: pal.text_muted,
         mark,
         mark_color: color,
-        mark_contrast: background,
+        mark_contrast: pal.page,
     };
     let (width, height) = glyph_size.dimensions();
     canvas(
@@ -326,71 +308,45 @@ fn battery_glyph(
     .h(px(height))
 }
 
+/// Paint the cell: a square 1 px outline, a square terminal, and a square ink
+/// fill proportional to the charge, all snapped to whole points. No radius
+/// anywhere.
 fn paint_battery(bounds: Bounds<gpui::Pixels>, paint: GlyphPaint, window: &mut Window) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
+    let width = f32::from(bounds.size.width).round();
+    let height = f32::from(bounds.size.height).round();
     let large = height > 14.;
     let cap_width = if large { 3. } else { 2. };
     let body_height = height - 2.;
     let body_width = width - cap_width;
-    let body_x = f32::from(bounds.origin.x);
-    let body_y = f32::from(bounds.origin.y) + 1.;
+    let body_x = f32::from(bounds.origin.x).round();
+    let body_y = f32::from(bounds.origin.y).round() + 1.;
     let body = Bounds {
         origin: point(px(body_x), px(body_y)),
         size: size(px(body_width), px(body_height)),
     };
-    let terminal_height = body_height * 0.38;
+    let terminal_height = (body_height * 0.38).round();
     let terminal = Bounds {
         origin: point(
-            px(body_x + body_width - 0.5),
-            px(body_y + (body_height - terminal_height) / 2.),
+            px(body_x + body_width),
+            px(body_y + ((body_height - terminal_height) / 2.).round()),
         ),
         size: size(px(cap_width), px(terminal_height)),
     };
-    window.paint_quad(quad(
-        terminal,
-        px(cap_width / 2.),
-        paint.outline,
-        px(0.),
-        paint.outline,
-        BorderStyle::default(),
-    ));
-
-    let radius = px(if large { 4. } else { 3. });
-    window.paint_quad(quad(
-        body,
-        radius,
-        paint.track,
-        px(1.),
-        paint.outline,
-        BorderStyle::default(),
-    ));
+    window.paint_quad(fill(terminal, paint.outline));
+    window.paint_quad(outline(body, paint.outline, gpui::BorderStyle::default()));
 
     if let Some(percentage) = paint.percentage.filter(|percentage| *percentage > 0) {
         let inset = 2.;
         let inner_width = body_width - inset * 2.;
         let inner_height = body_height - inset * 2.;
-        let fill_width = (inner_width * f32::from(percentage.min(100)) / 100.).max(1.);
+        let fill_width = (inner_width * f32::from(percentage.min(100)) / 100.)
+            .round()
+            .max(1.);
         let fill_bounds = Bounds {
             origin: point(px(body_x + inset), px(body_y + inset)),
             size: size(px(fill_width), px(inner_height)),
         };
-        let fill_radius: f32 = if large { 2.5 } else { 1.5 };
-        let left_radius = px(fill_radius.min(fill_width / 2.));
-        let right_radius = px(if percentage >= 96 { fill_radius } else { 0.5 });
-        window.paint_quad(quad(
-            fill_bounds,
-            Corners {
-                top_left: left_radius,
-                top_right: right_radius,
-                bottom_right: right_radius,
-                bottom_left: left_radius,
-            },
-            paint.fill,
-            px(0.),
-            paint.fill,
-            BorderStyle::default(),
-        ));
+        window.paint_quad(fill(fill_bounds, paint.fill));
     }
 
     match paint.mark {
@@ -452,33 +408,27 @@ fn paint_charging_mark(body: Bounds<gpui::Pixels>, color: Hsla, window: &mut Win
     }
 }
 
+/// An exclamation mark of two square blocks.
 fn paint_error_mark(body: Bounds<gpui::Pixels>, color: Hsla, window: &mut Window) {
     let center_x = f32::from(body.origin.x) + f32::from(body.size.width) / 2.;
     let center_y = f32::from(body.origin.y) + f32::from(body.size.height) / 2.;
     let height = f32::from(body.size.height);
-    let stroke = (height * 0.13).max(1.);
-    let line_height = height * 0.34;
-    window.paint_quad(quad(
+    let stroke = (height * 0.13).max(1.).round();
+    let line_height = (height * 0.34).round();
+    let left = (center_x - stroke / 2.).round();
+    window.paint_quad(fill(
         Bounds {
-            origin: point(px(center_x - stroke / 2.), px(center_y - height * 0.32)),
+            origin: point(px(left), px((center_y - height * 0.32).round())),
             size: size(px(stroke), px(line_height)),
         },
-        px(stroke / 2.),
         color,
-        px(0.),
-        color,
-        BorderStyle::default(),
     ));
-    window.paint_quad(quad(
+    window.paint_quad(fill(
         Bounds {
-            origin: point(px(center_x - stroke / 2.), px(center_y + height * 0.2)),
+            origin: point(px(left), px((center_y + height * 0.2).round())),
             size: size(px(stroke), px(stroke)),
         },
-        px(stroke / 2.),
         color,
-        px(0.),
-        color,
-        BorderStyle::default(),
     ));
 }
 

@@ -50,6 +50,7 @@ preset = "Προεπιλογή"
 remove_named_item = "Κατάργηση %{name}"
 enable = "Ενεργοποίηση"
 not_now = "Όχι τώρα"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Άνοιγμα του OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Χρησιμοποιείτε το Logi Options+;
 device = "Συσκευή"
 manage_this_device = "Διαχείριση αυτής της συσκευής"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Ενεργό προφίλ"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Επανεκκίνηση του OpenLogi"
 device_scanning_is_unavailable = "Η σάρωση συσκευών δεν είναι διαθέσιμη"
 device_scan_failure_description = "Η υπηρεσία παρασκηνίου δεν μπόρεσε να σαρώσει για συσκευές. Δείτε το αρχείο καταγραφής της για λεπτομέρειες."
 agent_restarted_during_pairing = "Η υπηρεσία παρασκηνίου επανεκκινήθηκε. Δοκιμάστε ξανά τη σύζευξη."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Έλεγχος για ενημερώσεις…"

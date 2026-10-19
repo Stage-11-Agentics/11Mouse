@@ -1,5 +1,6 @@
 *.png
 cfg/
+click
 openlogi-desktop-preview
 openlogi-overlay-preview
 preview.log

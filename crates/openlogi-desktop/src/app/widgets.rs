@@ -1,58 +1,136 @@
 //! Small leaf UI pieces shared between the Home and device-detail screens:
-//! panel chrome, status pills, and the header buttons that appear on both
-//! screens.
+//! the sheet buttons, the connectivity status word, and the labels that name
+//! a device's kind, route and transport.
 
 use gpui::{
-    Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,
+    App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
-use gpui_component::{
-    IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-};
+use gpui_base::Button as BaseButton;
+use gpui_component::{Icon, IconName};
 use openlogi_core::device::DeviceKind;
 use openlogi_core::hid::DeviceRoute;
 
 use super::AppView;
 use crate::state::AppState;
-use crate::ui::components::control_button;
-use crate::ui::theme::{Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, Palette, StatusMark, Typography as _};
 
-/// "← Devices" affordance on the detail screen; returns to the gallery without
-/// changing the active-device selection.
-pub(super) fn back_button(cx: &mut Context<AppView>) -> impl IntoElement {
+/// Horizontal inset of a sheet button's label.
+const BUTTON_PAD_X: f32 = 14.;
+
+/// What a sheet button says about itself: the screen's one move (inverted)
+/// or any other action (a ruled outline).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ButtonWeight {
+    Outline,
+    Primary,
+}
+
+/// The sheet's button: a square box at the control height, brackets outside
+/// its corners under the pointer, the label dimmed while the mouse is down.
+fn sheet_button(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    leading: Option<IconName>,
+    weight: ButtonWeight,
+    pal: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    let id = id.into();
+    let (fill, ink) = match weight {
+        ButtonWeight::Outline => (pal.page, pal.text_primary),
+        ButtonWeight::Primary => (pal.inv_bg, pal.inv_fg),
+    };
+    let edge = match weight {
+        ButtonWeight::Outline => pal.border,
+        ButtonWeight::Primary => pal.inv_bg,
+    };
+    let button = BaseButton::new(id.clone())
+        .accessibility_label(label.clone())
+        .flex_none()
+        .gap_1p5()
+        .h(px(theme::CONTROL_H))
+        .px(px(BUTTON_PAD_X))
+        .border_1()
+        .border_color(edge)
+        .bg(fill)
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(ink)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        // Armed: the label dims while the mouse is down. Nothing moves and
+        // nothing fills.
+        .active(move |style| style.text_color(ink.opacity(0.55)))
+        .focus_visible(move |style| match weight {
+            ButtonWeight::Outline => style.border_color(pal.ink),
+            ButtonWeight::Primary => style.border_color(pal.inv_fg),
+        })
+        .children(leading.map(|icon| Icon::new(icon).size(px(14.)).flex_none()))
+        .child(label)
+        .on_click(on_click);
+    dsm::bracketed(format!("sheet-button:{id:?}"), pal, button)
+}
+
+/// A ruled outline button with brackets on hover: every action that is not
+/// the screen's one move.
+pub(super) fn outline_button(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    pal: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    sheet_button(id, label, None, ButtonWeight::Outline, pal, on_click)
+}
+
+/// The screen's one move: an inverted button with brackets on hover.
+pub(super) fn primary_button(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    pal: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    sheet_button(id, label, None, ButtonWeight::Primary, pal, on_click)
+}
+
+/// "‹ Devices" on the detail screen; returns to the gallery without changing
+/// the active-device selection. The chevron is the content (a direction), so
+/// it stays.
+pub(super) fn back_button(cx: &mut gpui::Context<AppView>) -> impl IntoElement {
     let view = cx.entity();
-    Button::new("detail-back")
-        .ghost()
-        .small()
-        .icon(IconName::ChevronLeft)
-        .label(tr!("device.devices"))
-        .on_click(move |_, _, cx| view.update(cx, AppView::go_home))
+    let pal = theme::palette(cx);
+    sheet_button(
+        "detail-back",
+        tr!("device.devices"),
+        Some(IconName::ChevronLeft),
+        ButtonWeight::Outline,
+        pal,
+        move |_, _, cx| view.update(cx, AppView::go_home),
+    )
 }
 
-/// Settings button in the Home header: opens the Settings window. The visible
-/// label keeps the action discoverable without requiring hover.
-pub(super) fn settings_button() -> impl IntoElement {
-    Button::new("home-settings")
-        .outline()
-        .icon(IconName::Settings)
-        .label(tr!("app.settings"))
-        .tooltip(tr!("app.settings"))
-        .on_click(|_, _, cx| crate::windows::settings::open(cx))
+/// Settings button in the Home header: opens the Settings window.
+pub(super) fn settings_button(pal: Palette) -> impl IntoElement {
+    outline_button("home-settings", tr!("app.settings"), pal, |_, _, cx| {
+        crate::windows::settings::open(cx);
+    })
 }
 
-/// Primary action that opens the pairing window. The empty state carries its
-/// own equivalent CTA, so this never floats alone in an empty header.
-pub(super) fn add_device_button() -> impl IntoElement {
-    Button::new("header-add-device")
-        .primary()
-        .icon(IconName::Plus)
-        .label(tr!("pairing.add_device"))
-        .tooltip(tr!("pairing.add_device"))
-        .on_click(|_, _, cx| crate::windows::add_device::open(cx))
+/// The Home screen's one move: open the pairing window. The empty state
+/// carries its own equivalent, so this never floats alone in an empty header.
+pub(super) fn add_device_button(pal: Palette) -> impl IntoElement {
+    primary_button(
+        "header-add-device",
+        tr!("pairing.add_device"),
+        pal,
+        |_, _, cx| {
+            crate::windows::add_device::open(cx);
+        },
+    )
 }
 
-pub(super) fn main_window_title(show_device: bool, cx: &Context<AppView>) -> SharedString {
+pub(super) fn main_window_title(show_device: bool, cx: &gpui::Context<AppView>) -> SharedString {
     if !show_device {
         return SharedString::from("OpenLogi");
     }
@@ -65,48 +143,50 @@ pub(super) fn main_window_title(show_device: bool, cx: &Context<AppView>) -> Sha
         )
 }
 
-pub(super) fn status_badge(online: bool, pal: Palette) -> impl IntoElement {
-    let label = if online {
-        tr!("device.connected")
+/// `■ CONNECTED` or `□ OFFLINE`: the state is the square and the word, never
+/// a hue.
+pub(super) fn connectivity_status(online: bool, pal: Palette) -> gpui::Div {
+    if online {
+        dsm::status(StatusMark::On, tr!("device.connected"), pal)
     } else {
-        tr!("device.offline")
-    };
-    h_flex()
-        .gap_1()
+        dsm::status(StatusMark::Off, tr!("device.offline"), pal)
+    }
+}
+
+/// A transport glyph in ink beside its mono word: `⌁ BOLT`. The glyph is the
+/// transport's own mark, so it is content rather than decoration.
+pub(super) fn transport_mark(path: &'static str, pal: Palette) -> gpui::Div {
+    gpui_component::h_flex()
+        .flex_none()
         .items_center()
-        .rounded_full()
-        .border_1()
-        .border_color(pal.border)
-        .px_2()
-        .py_1()
-        .text_caption()
-        .text_color(pal.text_muted)
-        .child(connectivity_dot(online, pal))
-        .child(label)
+        .gap_1()
+        .child(
+            gpui::svg()
+                .path(path)
+                .size(px(12.))
+                .flex_none()
+                .text_color(pal.text_primary),
+        )
+        .child(dsm::mono_value(transport_word(path), pal))
 }
 
-/// Neutral connectivity indicator: online is solid and offline is hollow, so
-/// the state never depends on hue alone.
-pub(super) fn connectivity_dot(online: bool, pal: Palette) -> impl IntoElement {
+/// The one-word name of the transport a connection glyph stands for.
+pub(super) fn transport_word(path: &str) -> SharedString {
+    match path {
+        "action-icons/bolt.svg" => tr!("device.bolt"),
+        "action-icons/unifying.svg" => tr!("device.unifying"),
+        "action-icons/usb.svg" => tr!("device.usb"),
+        _ => tr!("device.bluetooth"),
+    }
+}
+
+/// A mono separator dot between meta values.
+pub(super) fn meta_dot(pal: Palette) -> gpui::Div {
     div()
-        .size_1p5()
-        .rounded_full()
-        .border_1()
-        .border_color(pal.text_muted)
-        .when(online, |dot| dot.bg(pal.text_primary))
-}
-
-pub(super) fn sidebar_action(
-    id: &'static str,
-    icon: IconName,
-    label: SharedString,
-    handler: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    control_button(id)
-        .icon(icon)
-        .label(label)
-        .on_click(handler)
-        .flex_1()
+        .flex_none()
+        .text_placard()
+        .text_color(pal.text_dim)
+        .child("·")
 }
 
 pub(super) fn route_label(route: Option<&DeviceRoute>) -> String {

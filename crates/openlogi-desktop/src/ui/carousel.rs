@@ -23,19 +23,21 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
     RenderOnce, ScrollHandle, StatefulInteractiveElement as _, Styled, Window, div,
-    prelude::FluentBuilder as _, rems,
+    prelude::FluentBuilder as _, px, rems,
 };
-use gpui_component::{
-    Disableable as _, IconName, Sizable as _, Size,
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
-};
+use gpui_base::Button as BaseButton;
+use gpui_component::{Icon, IconName, h_flex, v_flex};
+
+use super::dsm;
+use super::theme::{self, Palette};
 
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 type ItemRenderer = Rc<dyn Fn(usize, bool, &mut Window, &mut App) -> AnyElement + 'static>;
 
 /// Side padding of the scrolling row.
 const ROW_PAD: Rems = rems(1.5);
+/// Edge of a prev/next arrow's square hit box.
+const ARROW_EDGE: f32 = 32.;
 
 /// A controlled equal-size card carousel. See the module docs.
 #[derive(IntoElement)]
@@ -128,6 +130,7 @@ impl Carousel {
         v_flex().when_some(render_item.filter(|_| len > 0), |this, render_item| {
             let selected = selected.min(len - 1);
             let multi = len > 1;
+            let pal = theme::palette(cx);
 
             let scroll_state = window.use_keyed_state((id.clone(), "scroll"), cx, |_, _| {
                 (usize::MAX, ScrollHandle::new())
@@ -180,8 +183,8 @@ impl Carousel {
                         IconName::ChevronLeft,
                         selected.saturating_sub(1),
                         selected == 0,
-                        Size::Large,
                         on_select.clone(),
+                        pal,
                     ))
                 })
                 .child(row)
@@ -191,8 +194,8 @@ impl Carousel {
                         IconName::ChevronRight,
                         (selected + 1).min(len - 1),
                         selected + 1 >= len,
-                        Size::Large,
                         on_select.clone(),
+                        pal,
                     ))
                 });
 
@@ -201,22 +204,40 @@ impl Carousel {
     }
 }
 
+/// A prev/next arrow: the chevron in a square hit box, brackets on hover.
+/// At either end of the row the arrow is frozen — dim, inert, unbracketed —
+/// and keeps its place so the row never shifts.
 fn arrow(
     id: ElementId,
     icon: IconName,
     target: usize,
     disabled: bool,
-    size: Size,
     on_select: Option<SelectHandler>,
+    pal: Palette,
 ) -> impl IntoElement {
-    Button::new(id)
-        .icon(icon)
-        .ghost()
-        .with_size(size)
+    let group = format!("carousel-arrow:{id:?}");
+    let button = BaseButton::new(id)
         .disabled(disabled)
+        .flex_none()
+        .size(px(ARROW_EDGE))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .text_color(if disabled {
+            pal.text_dim
+        } else {
+            pal.text_primary
+        })
+        .when(!disabled, gpui::Styled::cursor_pointer)
+        .focus_visible(move |style| style.border_color(pal.ink))
+        .child(Icon::new(icon).size_4())
         .when_some(on_select.filter(|_| !disabled), |this, handler| {
             this.on_click(move |_, window, cx| handler(&target, window, cx))
-        })
+        });
+    if disabled {
+        div().flex().child(button)
+    } else {
+        dsm::bracketed(group, pal, button)
+    }
 }
 
 #[cfg(test)]

@@ -50,6 +50,7 @@ preset = "Ustawienie wstępne"
 remove_named_item = "Usuń %{name}"
 enable = "Włącz"
 not_now = "Nie teraz"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Otwórz OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Używasz Logi Options+? Najpierw je zamknij, pon
 device = "Urządzenie"
 manage_this_device = "Zarządzaj tym urządzeniem"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Aktywny profil"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Uruchom OpenLogi ponownie"
 device_scanning_is_unavailable = "Skanowanie urządzeń jest niedostępne"
 device_scan_failure_description = "Usługa działająca w tle nie mogła przeskanować urządzeń. Szczegóły znajdziesz w jej dzienniku."
 agent_restarted_during_pairing = "Usługa działająca w tle została uruchomiona ponownie. Spróbuj sparować jeszcze raz."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Sprawdź dostępność aktualizacji…"

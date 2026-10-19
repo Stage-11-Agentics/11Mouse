@@ -50,6 +50,7 @@ preset = "Preajuste"
 remove_named_item = "Eliminar %{name}"
 enable = "Activar"
 not_now = "Ahora no"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Abrir OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Cierra primero Logi Options+: ambas aplicaciones
 device = "Dispositivo"
 manage_this_device = "Gestionar este dispositivo"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Perfil activo"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Reiniciar OpenLogi"
 device_scanning_is_unavailable = "La búsqueda de dispositivos no está disponible"
 device_scan_failure_description = "El servicio en segundo plano no pudo buscar dispositivos: consulta su registro para más detalles."
 agent_restarted_during_pairing = "El servicio en segundo plano se ha reiniciado. Vuelve a intentar el emparejamiento."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Buscar actualizaciones…"

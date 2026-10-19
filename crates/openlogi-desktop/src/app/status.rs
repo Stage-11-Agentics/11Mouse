@@ -1,63 +1,154 @@
 //! Whole-window and contextual chrome for the agent-connection lifecycle: the
 //! pre-connection / unreachable / outdated-build frames rendered in place of
 //! the real UI, and an attention bar shown only when action is required.
+//!
+//! Datasheet Mono draws these as empty-state sheets: a faint grid with one
+//! ruled card on top, the state named by a square and a word. Nothing here
+//! animates. A busy state is a static orange square beside its word, so a
+//! frame that stays up for minutes never pins the render loop.
 
-use gpui::{App, Div, IntoElement, ParentElement, SharedString, Styled, div, px};
-use gpui_component::{
-    Icon, IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    spinner::Spinner,
-    v_flex,
+use gpui::{
+    AnyElement, App, Bounds, Div, IntoElement, ParentElement, SharedString, Styled, canvas, div,
+    fill, point, prelude::FluentBuilder as _, px, size,
 };
+use gpui_component::{h_flex, v_flex};
 
+use super::widgets::{outline_button, primary_button};
 use crate::app::menu::OpenConfigFolder;
-use crate::ui::theme::{self, ContentWidth, FOOTER_H, Palette, Typography as _};
+use crate::ui::dsm;
+use crate::ui::theme::{self, ContentWidth, FOOTER_H, Palette, StatusMark, Typography as _};
 
-/// Centered spinner over a muted one-line caption — the quiet "still working"
-/// body shared by the pre-connection frame and the scanning state, so the two
-/// loading phases render as one continuous frame with only the caption
-/// changing. The spinner's repeating animation re-renders the window every
-/// frame while mounted, which is fine *because* both loading states are
-/// bounded: the connecting frame downgrades to the static
-/// [`unreachable_body`] when no snapshot arrives, and the scanning state ends
-/// with the agent reporting `Ready` or `Unavailable`.
+/// Pitch of the faint grid behind an empty-state card.
+const GRID_STEP: f32 = 24.;
+/// Inset of an empty-state card's content from its 1 px edge.
+const CARD_PAD: f32 = 24.;
+
+/// The faint grid an empty state sits on: 1 px hairlines every
+/// [`GRID_STEP`], snapped to whole points, painted behind the content. Pure
+/// paint, so it never takes the pointer.
+pub(super) fn faint_grid(pal: Palette) -> impl IntoElement {
+    let line = pal.rule_soft;
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let left = f32::from(bounds.origin.x).round();
+            let top = f32::from(bounds.origin.y).round();
+            let width = f32::from(bounds.size.width);
+            let height = f32::from(bounds.size.height);
+            let mut x = GRID_STEP;
+            while x < width {
+                window.paint_quad(fill(
+                    Bounds {
+                        origin: point(px(left + x), px(top)),
+                        size: size(px(1.), px(height)),
+                    },
+                    line,
+                ));
+                x += GRID_STEP;
+            }
+            let mut y = GRID_STEP;
+            while y < height {
+                window.paint_quad(fill(
+                    Bounds {
+                        origin: point(px(left), px(top + y)),
+                        size: size(px(width), px(1.)),
+                    },
+                    line,
+                ));
+                y += GRID_STEP;
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// An empty-state sheet: the faint grid with a ruled card centred on it. The
+/// card opens with the state as a square and a word, then the headline, then
+/// `body` (captions, actions). Callers size the frame (`size_full` for a
+/// whole window, `flex_1` inside a screen).
+pub(super) fn notice_frame(
+    mark: StatusMark,
+    word: SharedString,
+    headline: SharedString,
+    body: impl IntoElement,
+    pal: Palette,
+) -> Div {
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_8()
+        .bg(pal.page)
+        .child(faint_grid(pal))
+        .child(
+            v_flex()
+                .relative()
+                .w_full()
+                .max_w(ContentWidth::Small.rems())
+                .border_1()
+                .border_color(pal.border)
+                .bg(pal.page)
+                .p(px(CARD_PAD))
+                .gap(px(12.))
+                .child(dsm::status(mark, word, pal))
+                .child(
+                    div()
+                        .text_title()
+                        .text_color(pal.text_primary)
+                        .child(headline),
+                )
+                .child(body),
+        )
+}
+
+/// The quiet "still working" body shared by the pre-connection frame and the
+/// scanning state, so the two loading phases render as one continuous frame
+/// with only the word changing: a static orange square beside the caption in
+/// mono. Both loading states are bounded — the connecting frame downgrades to
+/// [`unreachable_body`] when no snapshot arrives, and scanning ends with the
+/// agent reporting `Ready` or `Unavailable`.
 pub(super) fn loading_body(caption: SharedString, cx: &App) -> Div {
     let pal = theme::palette(cx);
     v_flex()
         .items_center()
         .justify_center()
-        .gap_3()
-        .child(Spinner::new().large().color(pal.text_muted))
-        .child(div().text_body().text_color(pal.text_muted).child(caption))
+        .bg(pal.page)
+        .child(dsm::status(StatusMark::Live, caption, pal))
 }
 
-/// Static centered notice — icon, headline, muted caption — for the
-/// connection-problem frames. Unlike [`loading_body`] there is deliberately
-/// no animation: these frames can stay up indefinitely, and an infinite
-/// animation would pin the render loop for as long as they do (the same
-/// reasoning as the status dot's fixed glow).
-pub(super) fn notice_body(headline: SharedString, caption: SharedString, cx: &App) -> Div {
+/// A connection-problem frame: the state word, a headline, a muted caption
+/// and an optional row of actions. Static: these frames can stay up
+/// indefinitely.
+pub(super) fn notice_body(
+    word: SharedString,
+    headline: SharedString,
+    caption: SharedString,
+    actions: Option<AnyElement>,
+    cx: &App,
+) -> Div {
     let pal = theme::palette(cx);
-    v_flex()
-        .items_center()
-        .justify_center()
-        .gap_4()
-        .p_8()
-        .child(
-            Icon::new(IconName::TriangleAlert)
-                .size_8()
-                .text_color(theme::accent()),
-        )
-        .child(div().text_title().child(headline))
-        .child(
-            div()
-                .max_w(ContentWidth::Narrow.rems())
-                .text_body()
-                .text_center()
-                .text_color(pal.text_muted)
-                .child(caption),
-        )
+    notice_frame(
+        StatusMark::Live,
+        word,
+        headline,
+        v_flex()
+            .gap(px(16.))
+            .child(
+                div()
+                    .max_w(ContentWidth::Narrow.rems())
+                    .text_body()
+                    .text_color(pal.text_muted)
+                    .child(caption),
+            )
+            .when_some(actions, |body, actions| {
+                body.child(h_flex().gap(px(12.)).child(actions))
+            }),
+        pal,
+    )
 }
 
 /// Whole-window placeholder shown from window-open until the agent's first
@@ -70,12 +161,14 @@ pub(super) fn connecting_body(cx: &App) -> Div {
 }
 
 /// Whole-window frame once the agent has been unreachable well past startup:
-/// the spinner would be a lie at this point. Polling (and the spawn retry)
+/// a busy mark would be a lie at this point. Polling (and the spawn retry)
 /// keeps running underneath, and the first snapshot swaps the real UI back in.
 pub(super) fn unreachable_body(cx: &App) -> Div {
     notice_body(
+        tr!("agent.unreachable"),
         tr!("agent.cant_reach_the_background_service"),
         tr!("agent.agent_connection_retry"),
+        None,
         cx,
     )
     .size_full()
@@ -86,39 +179,54 @@ pub(super) fn unreachable_body(cx: &App) -> Div {
 /// stayed open, and only a relaunch loads the new GUI. Without this frame the
 /// window would keep showing live-looking but frozen state.
 pub(super) fn outdated_gui_body(cx: &App) -> Div {
+    let pal = theme::palette(cx);
     notice_body(
+        tr!("common.action_required"),
         tr!("agent.openlogi_was_updated"),
         tr!("agent.updated_window_requires_relaunch"),
+        Some(
+            primary_button(
+                "relaunch-gui",
+                tr!("agent.relaunch_openlogi"),
+                pal,
+                |_, _, cx| {
+                    cx.restart();
+                },
+            )
+            .into_any_element(),
+        ),
         cx,
     )
     .size_full()
-    .child(
-        Button::new("relaunch-gui")
-            .primary()
-            .label(tr!("agent.relaunch_openlogi"))
-            .on_click(|_, _, cx| cx.restart()),
-    )
 }
 
 /// Fail-closed frame for config load/save/conflict/reload failures.
 pub(super) fn config_issue_body(message: SharedString, cx: &App) -> Div {
-    notice_body(tr!("device.configuration"), message, cx)
-        .size_full()
-        .child(
+    let pal = theme::palette(cx);
+    notice_body(
+        tr!("common.action_required"),
+        tr!("device.configuration"),
+        message,
+        Some(
             h_flex()
-                .gap_2()
-                .child(
-                    Button::new("open-config-folder")
-                        .label(tr!("app.open_configuration_folder"))
-                        .on_click(|_, _, cx| cx.dispatch_action(&OpenConfigFolder)),
-                )
-                .child(
-                    Button::new("restart-after-config-error")
-                        .primary()
-                        .label(tr!("agent.relaunch_openlogi"))
-                        .on_click(|_, _, cx| cx.restart()),
-                ),
-        )
+                .gap(px(12.))
+                .child(outline_button(
+                    "open-config-folder",
+                    tr!("app.open_configuration_folder"),
+                    pal,
+                    |_, _, cx| cx.dispatch_action(&OpenConfigFolder),
+                ))
+                .child(primary_button(
+                    "restart-after-config-error",
+                    tr!("agent.relaunch_openlogi"),
+                    pal,
+                    |_, _, cx| cx.restart(),
+                ))
+                .into_any_element(),
+        ),
+        cx,
+    )
+    .size_full()
 }
 
 /// Contextual attention bar. Normal operation has no footer; this row appears
@@ -138,28 +246,35 @@ pub(super) fn attention_footer(cx: &App) -> impl IntoElement {
 }
 
 /// Accessibility affordance that requests the grant on click (the native
-/// prompt + System Settings, via [`super::request_accessibility`]).
+/// prompt + System Settings, via [`super::request_accessibility`]). The one
+/// thing on screen that needs the user, so its square is orange.
 #[cfg(target_os = "macos")]
 fn accessibility_status(pal: Palette) -> impl IntoElement {
     // Scoped here rather than at module level: these traits' only user is this
-    // macOS-gated affordance (`.hover()` + `.on_click()`), so an ungated import
-    // would be unused — and a hard error under `-D warnings` — on Linux/Windows.
+    // macOS-gated affordance (`.focus_visible()` + `.on_click()`), so an
+    // ungated import would be unused — and a hard error under `-D warnings` —
+    // on Linux/Windows.
     use gpui::InteractiveElement as _;
     use gpui_base::Button as BaseButton;
 
-    BaseButton::new("footer-accessibility")
-        .accessibility_label(tr!("permissions.accessibility_not_granted_click_to_grant"))
-        .flex()
-        .gap_2()
-        .items_center()
-        .text_caption()
-        .text_color(pal.text_primary)
-        .cursor_pointer()
-        .hover(|style| style.text_color(pal.text_muted))
-        .focus_visible(|style| style.text_color(pal.text_muted))
-        .child(crate::ui::dsm::status_square(theme::StatusMark::Live, pal))
-        .child(div().child(tr!("permissions.accessibility_not_granted_click_to_grant")))
-        .on_click(|_, _, cx| super::request_accessibility(cx))
+    dsm::bracketed(
+        "footer-accessibility",
+        pal,
+        BaseButton::new("footer-accessibility")
+            .accessibility_label(tr!("permissions.accessibility_not_granted_click_to_grant"))
+            .h(px(24.))
+            .px_1()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .focus_visible(move |style| style.border_color(pal.ink))
+            .child(dsm::status(
+                StatusMark::Live,
+                tr!("permissions.accessibility_not_granted_click_to_grant"),
+                pal,
+            ))
+            .on_click(|_, _, cx| super::request_accessibility(cx)),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -50,6 +50,7 @@ preset = "Пресет"
 remove_named_item = "Удалить %{name}"
 enable = "Включить"
 not_now = "Не сейчас"
+action_required = "Action required"
 
 [app]
 open_openlogi = "Открыть OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "Используете Logi Options+? Снача
 device = "Устройство"
 manage_this_device = "Управлять устройством"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "Активный профиль"
@@ -414,6 +421,7 @@ relaunch_openlogi = "Перезапустить OpenLogi"
 device_scanning_is_unavailable = "Поиск устройств недоступен"
 device_scan_failure_description = "Фоновая служба не смогла выполнить поиск устройств. Подробности доступны в её журнале."
 agent_restarted_during_pairing = "Фоновая служба перезапустилась. Попробуйте выполнить сопряжение ещё раз."
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "Проверить обновления…"

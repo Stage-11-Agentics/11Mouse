@@ -50,6 +50,7 @@ preset = "预设"
 remove_named_item = "移除 %{name}"
 enable = "启用"
 not_now = "暂不"
+action_required = "Action required"
 
 [app]
 open_openlogi = "打开 OpenLogi"
@@ -142,6 +143,12 @@ quit_logi_options_hid_access = "请先退出 Logi Options+，否则无法获取 
 device = "设备"
 manage_this_device = "管理此设备"
 usb = "USB"
+connected_count = "%{count} connected"
+active = "Active"
+unmanaged = "Unmanaged"
+bluetooth = "Bluetooth"
+bolt = "Bolt"
+unifying = "Unifying"
 
 [profiles]
 active_profile = "当前配置文件"
@@ -414,6 +421,7 @@ relaunch_openlogi = "重新启动 OpenLogi"
 device_scanning_is_unavailable = "设备扫描不可用"
 device_scan_failure_description = "后台服务无法扫描设备。请查看日志了解详情。"
 agent_restarted_during_pairing = "后台服务已重启，请重新尝试配对。"
+unreachable = "Unreachable"
 
 [updates]
 check_for_updates_dialog = "检查更新…"
