@@ -19,9 +19,9 @@ ignores:
   - "**/tests/**"
 rule:
   any:
-    - pattern: const CELL: f32 = $V;
-    - pattern: const GAP: f32 = $V;
-    - pattern: const GRID: f32 = $V;
+    - pattern: 'const CELL: f32 = $V;'
+    - pattern: 'const GAP: f32 = $V;'
+    - pattern: 'const GRID: f32 = $V;'
     - all:
         - kind: function_item
         - has:
