@@ -219,6 +219,26 @@ fn binding_long_press_requires_exact_short_and_long_fields() {
     assert!(toml::from_str::<BindingWrapper>(unknown).is_err());
 }
 
+#[test]
+fn binding_double_press_roundtrips_without_overlapping_other_table_shapes() {
+    let binding = Binding::DoublePress(DoublePressBinding::new(Action::Copy, Action::BrowserBack));
+    let back = binding_roundtrip(BTreeMap::from([(ButtonId::Back, binding.clone())]));
+    assert_eq!(back[&ButtonId::Back], binding);
+
+    let toml = toml::to_string_pretty(&BindingWrapper { bindings: back }).expect("serialize");
+    assert!(toml.contains("double = \"BrowserBack\""));
+    assert!(!toml.contains("DoublePress"));
+}
+
+#[test]
+fn binding_double_press_requires_exact_single_and_double_fields() {
+    let missing_double = "[bindings.Back]\nsingle = \"Copy\"";
+    assert!(toml::from_str::<BindingWrapper>(missing_double).is_err());
+
+    let mixed = "[bindings.Back]\nsingle = \"Copy\"\nlong = \"Paste\"";
+    assert!(toml::from_str::<BindingWrapper>(mixed).is_err());
+}
+
 /// The untagged-routing safety guard. A TOML table keyed by ANY
 /// [`GestureDirection`] name must deserialize as [`Binding::Gesture`], never
 /// [`Binding::Single`]. If a future [`Action`] payload variant is ever named

@@ -5,9 +5,9 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::{
-    ActivePress, ButtonCommand, ButtonInput, ButtonRuntimeEvent, ButtonState, CancelReason,
-    EVENT_QUEUE_CAPACITY, EndReason, PressBehavior, PressToken, SHUTDOWN_POLL_PERIOD,
-    ShutdownRequest,
+    ActivePress, AwaitingSecond, ButtonCommand, ButtonInput, ButtonRuntimeEvent, ButtonSource,
+    ButtonState, CancelReason, EVENT_QUEUE_CAPACITY, EndReason, PressBehavior, PressKey,
+    PressToken, SHUTDOWN_POLL_PERIOD, ShutdownRequest,
 };
 
 pub(super) fn run_worker(
@@ -25,6 +25,7 @@ pub(super) fn run_worker(
         let command = match events.recv_timeout(SHUTDOWN_POLL_PERIOD) {
             Ok(command) => command,
             Err(mpsc::RecvTimeoutError::Timeout) => {
+                emit_due_double_presses(&mut state, Instant::now(), emit);
                 if settle_due_long_presses(
                     events,
                     shutdown,
@@ -44,6 +45,7 @@ pub(super) fn run_worker(
             }
         };
         synchronize_generation(&mut state, shared_generation, &mut generation, emit);
+        emit_due_double_presses(&mut state, Instant::now(), emit);
         if state.has_due_long_press(Instant::now()) {
             if settle_due_long_presses(
                 events,
@@ -59,6 +61,7 @@ pub(super) fn run_worker(
             continue;
         }
         process_command(&mut state, command, generation, emit);
+        emit_due_double_presses(&mut state, Instant::now(), emit);
         if settle_due_long_presses(
             events,
             shutdown,
@@ -73,7 +76,7 @@ pub(super) fn run_worker(
     }
 }
 
-fn process_command(
+pub(super) fn process_command(
     state: &mut ButtonState,
     command: ButtonCommand,
     generation: u64,
@@ -94,6 +97,7 @@ fn process_command(
             }
         }
         ButtonCommand::CancelSource(source) => {
+            flush_awaiting_where(state, |key| key.source == source, emit);
             emit_canceled(
                 state.cancel_source(&source),
                 CancelReason::SourceEnded,
@@ -101,6 +105,11 @@ fn process_command(
             );
         }
         ButtonCommand::CancelHooks => {
+            flush_awaiting_where(
+                state,
+                |key| matches!(key.source, ButtonSource::OsHook(_)),
+                emit,
+            );
             emit_canceled(state.cancel_hooks(), CancelReason::SourceEnded, emit);
         }
         ButtonCommand::CancelPointerExcept(current) => {
@@ -254,6 +263,7 @@ fn synchronize_generation(
 ) {
     let current = shared_generation.load(Ordering::Acquire);
     if current != *generation {
+        flush_awaiting_where(state, |_| true, emit);
         emit_canceled(state.cancel_all(), CancelReason::Invalidated, emit);
         *generation = current;
     }
@@ -265,7 +275,8 @@ pub(super) fn process_input(
     emit: &mut impl FnMut(ButtonRuntimeEvent),
 ) {
     match input {
-        ButtonInput::Down(press) => {
+        ButtonInput::Down(mut press) => {
+            claim_awaiting_second(state, &mut press, emit);
             if let Some(stale) = state.press(press.clone()) {
                 emit(ButtonRuntimeEvent::Ended {
                     press: stale,
@@ -282,10 +293,13 @@ pub(super) fn process_input(
                         action,
                     });
                 }
-                emit_released(press, emit);
+                if let Some(press) = state.park_double(press, released_at) {
+                    emit_released(press, emit);
+                }
             }
         }
-        ButtonInput::Pulse(press) => {
+        ButtonInput::Pulse(mut press) => {
+            claim_awaiting_second(state, &mut press, emit);
             if let Some(stale) = state.press(press.clone()) {
                 emit(ButtonRuntimeEvent::Ended {
                     press: stale,
@@ -293,7 +307,13 @@ pub(super) fn process_input(
                 });
             }
             emit(ButtonRuntimeEvent::Started(press.clone()));
-            if let Some(press) = state.release(&press.token.key) {
+            let pressed_at = press
+                .behavior
+                .double_pressed_at()
+                .unwrap_or_else(Instant::now);
+            if let Some(press) = state.release(&press.token.key)
+                && let Some(press) = state.park_double(press, pressed_at)
+            {
                 emit_released(press, emit);
             }
         }
@@ -314,6 +334,69 @@ pub(super) fn emit_selected_long_presses(
     for (press, action) in state.fire_selected_long_presses(tokens, now) {
         emit(ButtonRuntimeEvent::Triggered { press, action });
     }
+}
+
+/// A press arriving while the same control's first press awaits a second one.
+/// When this press is that second one, pressed inside the first one's window,
+/// the first ends quietly and this press fires the double action at once. A
+/// late press (the worker had not swept the lapsed window yet), or one whose
+/// binding changed shape, lets the first run its single action before this one
+/// starts.
+fn claim_awaiting_second(
+    state: &mut ButtonState,
+    press: &mut ActivePress,
+    emit: &mut impl FnMut(ButtonRuntimeEvent),
+) {
+    let Some(first) = state.take_awaiting(&press.token.key) else {
+        return;
+    };
+    if let PressBehavior::DoublePressPending {
+        double, pressed_at, ..
+    } = &press.behavior
+        && *pressed_at < first.deadline
+    {
+        press.behavior = PressBehavior::Immediate(double.clone());
+        emit(ButtonRuntimeEvent::Ended {
+            press: first.press,
+            reason: EndReason::Released,
+        });
+    } else {
+        emit_single(first, emit);
+    }
+}
+
+/// Fire the single action of every parked first press `matches` selects: its
+/// click is complete, so an interruption short of shutdown still delivers it.
+fn flush_awaiting_where(
+    state: &mut ButtonState,
+    matches: impl Fn(&PressKey) -> bool,
+    emit: &mut impl FnMut(ButtonRuntimeEvent),
+) {
+    for awaiting in state.take_awaiting_where(matches) {
+        emit_single(awaiting, emit);
+    }
+}
+
+/// Fire the single action of every first press whose window has lapsed.
+pub(super) fn emit_due_double_presses(
+    state: &mut ButtonState,
+    now: Instant,
+    emit: &mut impl FnMut(ButtonRuntimeEvent),
+) {
+    for awaiting in state.take_due_doubles(now) {
+        emit_single(awaiting, emit);
+    }
+}
+
+fn emit_single(awaiting: AwaitingSecond, emit: &mut impl FnMut(ButtonRuntimeEvent)) {
+    emit(ButtonRuntimeEvent::Triggered {
+        press: awaiting.press.clone(),
+        action: awaiting.single,
+    });
+    emit(ButtonRuntimeEvent::Ended {
+        press: awaiting.press,
+        reason: EndReason::Released,
+    });
 }
 
 fn emit_released(press: ActivePress, emit: &mut impl FnMut(ButtonRuntimeEvent)) {

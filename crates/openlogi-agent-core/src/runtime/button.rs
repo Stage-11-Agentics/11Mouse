@@ -14,7 +14,9 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle, ThreadId};
 use std::time::{Duration, Instant};
 
-use openlogi_core::binding::{Action, Binding, ButtonId, LONG_PRESS_THRESHOLD};
+use openlogi_core::binding::{
+    Action, Binding, ButtonId, DOUBLE_PRESS_WINDOW, LONG_PRESS_THRESHOLD,
+};
 use tracing::warn;
 
 use super::ActionDispatchTarget;
@@ -33,7 +35,10 @@ struct CaptureEpoch(u64);
 mod worker;
 use worker::run_worker;
 #[cfg(test)]
-use worker::{emit_canceled, emit_selected_long_presses, process_input, settle_due_long_presses};
+use worker::{
+    emit_canceled, emit_due_double_presses, emit_selected_long_presses, process_command,
+    process_input, settle_due_long_presses,
+};
 
 /// A capture epoch bound to the config namespace its actions currently use.
 /// The namespace can hot-swap while the epoch remains the task's stable input
@@ -198,6 +203,13 @@ enum PressBehavior {
     },
     /// The long action fired; release must not also fire the short action.
     LongPressFired,
+    /// Wait for release, then for a second press within the window: the
+    /// second press fires `double`, a lapsed window fires `single`.
+    DoublePressPending {
+        single: Action,
+        double: Action,
+        pressed_at: Instant,
+    },
 }
 
 impl PressBehavior {
@@ -211,27 +223,52 @@ impl PressBehavior {
                 long: binding.long().clone(),
                 deadline: pressed_at + LONG_PRESS_THRESHOLD,
             },
+            Some(Binding::DoublePress(binding)) => Self::DoublePressPending {
+                single: binding.single().clone(),
+                double: binding.double().clone(),
+                pressed_at,
+            },
+        }
+    }
+
+    /// When a pending double press went down; `None` for every other shape.
+    fn double_pressed_at(&self) -> Option<Instant> {
+        match self {
+            Self::DoublePressPending { pressed_at, .. } => Some(*pressed_at),
+            Self::LifecycleOnly
+            | Self::Immediate(_)
+            | Self::LongPressPending { .. }
+            | Self::LongPressFired => None,
         }
     }
 
     fn deadline(&self) -> Option<Instant> {
         match self {
             Self::LongPressPending { deadline, .. } => Some(*deadline),
-            Self::LifecycleOnly | Self::Immediate(_) | Self::LongPressFired => None,
+            Self::LifecycleOnly
+            | Self::Immediate(_)
+            | Self::LongPressFired
+            | Self::DoublePressPending { .. } => None,
         }
     }
 
     fn start_action(&self) -> Option<&Action> {
         match self {
             Self::Immediate(action) => Some(action),
-            Self::LifecycleOnly | Self::LongPressPending { .. } | Self::LongPressFired => None,
+            Self::LifecycleOnly
+            | Self::LongPressPending { .. }
+            | Self::LongPressFired
+            | Self::DoublePressPending { .. } => None,
         }
     }
 
     fn release_action(&self) -> Option<&Action> {
         match self {
             Self::LongPressPending { short, .. } => Some(short),
-            Self::LifecycleOnly | Self::Immediate(_) | Self::LongPressFired => None,
+            Self::LifecycleOnly
+            | Self::Immediate(_)
+            | Self::LongPressFired
+            | Self::DoublePressPending { .. } => None,
         }
     }
 
@@ -340,13 +377,67 @@ struct ShutdownRequest {
     done: mpsc::SyncSender<()>,
 }
 
+/// A released first press of a double-press binding, kept open until a second
+/// press claims it or its window lapses. Its `Ended` event waits too, so a
+/// late `single` action still runs inside the press's lifecycle.
+///
+/// The click is physically complete, so its target is resolved when it parks
+/// (while the pointer is still where the click happened) and an interruption
+/// short of shutdown fires `single` rather than dropping it.
+#[derive(Clone, Debug)]
+struct AwaitingSecond {
+    press: ActivePress,
+    single: Action,
+    deadline: Instant,
+}
+
 /// Sole owner of active press records.
 #[derive(Default)]
 struct ButtonState {
     active: HashMap<PressKey, ActivePress>,
+    awaiting: HashMap<PressKey, AwaitingSecond>,
 }
 
 impl ButtonState {
+    /// Keep a released first press open for [`DOUBLE_PRESS_WINDOW`] after
+    /// `released_at`. Hands `press` back when it is not a pending double press.
+    fn park_double(&mut self, mut press: ActivePress, released_at: Instant) -> Option<ActivePress> {
+        let PressBehavior::DoublePressPending { single, .. } = &press.behavior else {
+            return Some(press);
+        };
+        let single = single.clone();
+        if let Some(resolved) = press.target.resolve(&single) {
+            press.target = resolved;
+        }
+        self.awaiting.insert(
+            press.token.key.clone(),
+            AwaitingSecond {
+                press,
+                single,
+                deadline: released_at + DOUBLE_PRESS_WINDOW,
+            },
+        );
+        None
+    }
+
+    fn take_awaiting(&mut self, key: &PressKey) -> Option<AwaitingSecond> {
+        self.awaiting.remove(key)
+    }
+
+    fn take_awaiting_where(&mut self, matches: impl Fn(&PressKey) -> bool) -> Vec<AwaitingSecond> {
+        self.awaiting
+            .extract_if(|key, _| matches(key))
+            .map(|(_, awaiting)| awaiting)
+            .collect()
+    }
+
+    fn take_due_doubles(&mut self, now: Instant) -> Vec<AwaitingSecond> {
+        self.awaiting
+            .extract_if(|_, awaiting| awaiting.deadline <= now)
+            .map(|(_, awaiting)| awaiting)
+            .collect()
+    }
+
     fn press(&mut self, press: ActivePress) -> Option<ActivePress> {
         self.active.insert(press.token.key.clone(), press)
     }
@@ -375,7 +466,11 @@ impl ButtonState {
     }
 
     fn cancel_all(&mut self) -> Vec<ActivePress> {
-        self.active.drain().map(|(_, press)| press).collect()
+        self.active
+            .drain()
+            .map(|(_, press)| press)
+            .chain(self.awaiting.drain().map(|(_, awaiting)| awaiting.press))
+            .collect()
     }
 
     fn cancel_pointer_except(&mut self, current: openlogi_hook::PointerTarget) -> Vec<ActivePress> {

@@ -71,11 +71,13 @@ thread_local! {
 /// hand-drawn silhouettes rather than renders of the Icon Composer documents.
 /// The OpenLogi glyph is the Datasheet Mono mark: the Actions Ring keypad,
 /// eight filled cells around an outlined centre (the fork's
-/// `fork/preview/tray_glyph.swift` draws it).
+/// `fork/preview/tray_glyph.swift` draws it). The trackball glyph is the
+/// Trackball icon's mark (`fork/app-icon/trackball.swift` draws both).
 const fn glyph(icon: AppIcon) -> &'static [u8] {
     match icon {
         AppIcon::Openlogi => include_bytes!("../assets/tray-icon@2x.png"),
         AppIcon::Prism => include_bytes!("../assets/tray-icon-prism@2x.png"),
+        AppIcon::Trackball => include_bytes!("../assets/tray-icon-trackball@2x.png"),
     }
 }
 

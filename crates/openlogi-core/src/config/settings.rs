@@ -99,11 +99,14 @@ pub enum AppIcon {
     Openlogi,
     /// The geometric mark on a faceted, light-refracting fill.
     Prism,
+    /// The fork's Datasheet Mono trackball: a ball in a square housing over two
+    /// button cells, white ink on the dark sheet.
+    Trackball,
 }
 
 impl AppIcon {
     /// Every icon, in the order Settings offers them.
-    pub const ALL: [Self; 2] = [Self::Openlogi, Self::Prism];
+    pub const ALL: [Self; 3] = [Self::Openlogi, Self::Prism, Self::Trackball];
 
     /// Whether this is the icon the installed bundle already wears — the one
     /// case a frontend applies by clearing its override rather than by handing

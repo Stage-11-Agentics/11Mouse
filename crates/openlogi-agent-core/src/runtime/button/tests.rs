@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use openlogi_core::binding::LongPressBinding;
+use openlogi_core::binding::{DoublePressBinding, LongPressBinding};
 
 use super::*;
 
@@ -17,6 +17,19 @@ fn hook_press(id: u64, button: ButtonId) -> ActivePress {
 
 fn long_press(short: Action, long: Action) -> Binding {
     Binding::LongPress(LongPressBinding::new(short, long))
+}
+
+fn double_press(single: Action, double: Action) -> Binding {
+    Binding::DoublePress(DoublePressBinding::new(single, double))
+}
+
+fn timed_press(id: u64, binding: &Binding, pressed_at: Instant) -> ActivePress {
+    ActivePress {
+        attributed_device: None,
+        token: PressToken::hook_for_test(id, ButtonId::Back),
+        behavior: PressBehavior::new(Some(binding), pressed_at),
+        target: ActionDispatchTarget::Keyboard,
+    }
 }
 
 fn recv_event(receiver: &mpsc::Receiver<ButtonRuntimeEvent>) -> ButtonRuntimeEvent {
@@ -563,6 +576,331 @@ fn cancellation_never_fires_a_pending_short_or_long_action() {
             ..
         }
     ));
+}
+
+#[test]
+fn lone_double_press_fires_single_only_once_the_window_lapses() {
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+    let mut state = ButtonState::default();
+    let pressed_at = Instant::now();
+    let press = timed_press(1, &binding, pressed_at);
+    assert_eq!(press.start_action(), None);
+    state.press(press.clone());
+    let mut events = Vec::new();
+    let released_at = pressed_at + Duration::from_millis(80);
+
+    process_input(
+        &mut state,
+        ButtonInput::Up {
+            key: press.token.key.clone(),
+            released_at,
+        },
+        &mut |event| events.push(event),
+    );
+    emit_due_double_presses(
+        &mut state,
+        released_at + DOUBLE_PRESS_WINDOW.saturating_sub(Duration::from_millis(1)),
+        &mut |event| events.push(event),
+    );
+    assert!(events.is_empty(), "single must wait out the window");
+
+    emit_due_double_presses(
+        &mut state,
+        released_at + DOUBLE_PRESS_WINDOW,
+        &mut |event| {
+            events.push(event);
+        },
+    );
+    emit_due_double_presses(
+        &mut state,
+        released_at + DOUBLE_PRESS_WINDOW + Duration::from_secs(1),
+        &mut |event| events.push(event),
+    );
+
+    assert_eq!(events.len(), 2);
+    assert!(matches!(
+        &events[0],
+        ButtonRuntimeEvent::Triggered { press: fired, action: Action::Copy } if fired.token == press.token
+    ));
+    assert!(matches!(
+        &events[1],
+        ButtonRuntimeEvent::Ended { press: ended, reason: EndReason::Released } if ended.token == press.token
+    ));
+}
+
+#[test]
+fn second_press_inside_the_window_fires_double_and_never_single() {
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+    let mut state = ButtonState::default();
+    let pressed_at = Instant::now();
+    let first = timed_press(1, &binding, pressed_at);
+    state.press(first.clone());
+    let mut events = Vec::new();
+    process_input(
+        &mut state,
+        ButtonInput::Up {
+            key: first.token.key.clone(),
+            released_at: pressed_at,
+        },
+        &mut |event| events.push(event),
+    );
+
+    let second = timed_press(2, &binding, pressed_at + Duration::from_millis(150));
+    process_input(
+        &mut state,
+        ButtonInput::Down(second.clone()),
+        &mut |event| {
+            events.push(event);
+        },
+    );
+    process_input(
+        &mut state,
+        ButtonInput::Up {
+            key: second.token.key.clone(),
+            released_at: pressed_at + Duration::from_millis(200),
+        },
+        &mut |event| events.push(event),
+    );
+    emit_due_double_presses(
+        &mut state,
+        pressed_at + Duration::from_secs(5),
+        &mut |event| events.push(event),
+    );
+
+    assert_eq!(events.len(), 3);
+    assert!(matches!(
+        &events[0],
+        ButtonRuntimeEvent::Ended { press: ended, reason: EndReason::Released } if ended.token == first.token
+    ));
+    let ButtonRuntimeEvent::Started(started) = &events[1] else {
+        panic!("the second press must start");
+    };
+    assert_eq!(started.token, second.token);
+    assert_eq!(started.start_action(), Some(&Action::BrowserBack));
+    assert!(matches!(
+        &events[2],
+        ButtonRuntimeEvent::Ended { press: ended, reason: EndReason::Released } if ended.token == second.token
+    ));
+}
+
+#[test]
+fn interruption_delivers_a_parked_click_but_shutdown_drops_it() {
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+    let pressed_at = Instant::now();
+    let park = |state: &mut ButtonState, id| {
+        let press = timed_press(id, &binding, pressed_at);
+        state.press(press.clone());
+        process_input(
+            state,
+            ButtonInput::Up {
+                key: press.token.key.clone(),
+                released_at: pressed_at,
+            },
+            &mut |_| panic!("a parked press emits nothing"),
+        );
+    };
+
+    // A capture interruption: the completed click still runs its single.
+    let mut state = ButtonState::default();
+    park(&mut state, 1);
+    let mut events = Vec::new();
+    process_command(&mut state, ButtonCommand::CancelHooks, 0, &mut |event| {
+        events.push(event);
+    });
+    assert_eq!(events.len(), 2);
+    assert!(matches!(
+        &events[0],
+        ButtonRuntimeEvent::Triggered {
+            action: Action::Copy,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &events[1],
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Released,
+            ..
+        }
+    ));
+
+    // Shutdown: the parked press ends canceled, its single never fires.
+    let mut state = ButtonState::default();
+    park(&mut state, 2);
+    let mut events = Vec::new();
+    emit_canceled(state.cancel_all(), CancelReason::Shutdown, &mut |event| {
+        events.push(event);
+    });
+    emit_due_double_presses(
+        &mut state,
+        pressed_at + Duration::from_secs(5),
+        &mut |event| events.push(event),
+    );
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        &events[0],
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Canceled(CancelReason::Shutdown),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_second_press_after_the_window_is_a_fresh_first_press() {
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+    let mut state = ButtonState::default();
+    let pressed_at = Instant::now();
+    let first = timed_press(1, &binding, pressed_at);
+    state.press(first.clone());
+    let mut events = Vec::new();
+    process_input(
+        &mut state,
+        ButtonInput::Up {
+            key: first.token.key.clone(),
+            released_at: pressed_at,
+        },
+        &mut |event| events.push(event),
+    );
+
+    // Pressed after the window, but processed before the worker swept it.
+    let late = timed_press(2, &binding, pressed_at + DOUBLE_PRESS_WINDOW);
+    process_input(&mut state, ButtonInput::Down(late.clone()), &mut |event| {
+        events.push(event);
+    });
+
+    assert_eq!(events.len(), 3);
+    assert!(matches!(
+        &events[0],
+        ButtonRuntimeEvent::Triggered { press, action: Action::Copy } if press.token == first.token
+    ));
+    assert!(matches!(
+        &events[1],
+        ButtonRuntimeEvent::Ended { press, reason: EndReason::Released } if press.token == first.token
+    ));
+    assert!(matches!(
+        &events[2],
+        ButtonRuntimeEvent::Started(press) if press.token == late.token && press.start_action().is_none()
+    ));
+}
+
+#[test]
+fn invalidation_delivers_a_parked_click_from_the_worker() {
+    let (sent, received) = mpsc::channel();
+    let mut owner = ButtonRuntimeOwner::spawn(move |event| {
+        sent.send(event)
+            .expect("test receiver should stay connected");
+    })
+    .expect("button worker should start");
+    let input = owner.input();
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+
+    assert!(
+        input
+            .try_hook_down(ButtonId::Back, Some(&binding))
+            .is_some()
+    );
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Started(_)
+    ));
+    assert!(input.try_hook_up(ButtonId::Back));
+    // Let the worker park the release before the generation moves.
+    thread::sleep(Duration::from_millis(50));
+    // A foreground-app switch or config reload bumps the generation.
+    input.invalidate_all();
+    let invalidated = Instant::now();
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Triggered {
+            action: Action::Copy,
+            ..
+        }
+    ));
+    assert!(invalidated.elapsed() < DOUBLE_PRESS_WINDOW);
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Released,
+            ..
+        }
+    ));
+    assert!(owner.shutdown());
+}
+
+#[test]
+fn worker_times_double_presses_without_a_capture_thread_timer() {
+    let (sent, received) = mpsc::channel();
+    let mut owner = ButtonRuntimeOwner::spawn(move |event| {
+        sent.send(event)
+            .expect("test receiver should stay connected");
+    })
+    .expect("button worker should start");
+    let input = owner.input();
+    let binding = double_press(Action::Copy, Action::BrowserBack);
+
+    // A double press: the second press fires at once.
+    assert!(
+        input
+            .try_hook_down(ButtonId::Back, Some(&binding))
+            .is_some()
+    );
+    assert!(
+        matches!(recv_event(&received), ButtonRuntimeEvent::Started(press) if press.start_action().is_none())
+    );
+    assert!(input.try_hook_up(ButtonId::Back));
+    assert!(
+        input
+            .try_hook_down(ButtonId::Back, Some(&binding))
+            .is_some()
+    );
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Released,
+            ..
+        }
+    ));
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Started(press) if press.start_action() == Some(&Action::BrowserBack)
+    ));
+    assert!(input.try_hook_up(ButtonId::Back));
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Released,
+            ..
+        }
+    ));
+
+    // A lone press: single fires after the window, from the worker's own clock.
+    let released = Instant::now();
+    assert!(
+        input
+            .try_hook_down(ButtonId::Back, Some(&binding))
+            .is_some()
+    );
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Started(_)
+    ));
+    assert!(input.try_hook_up(ButtonId::Back));
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Triggered {
+            action: Action::Copy,
+            ..
+        }
+    ));
+    assert!(released.elapsed() >= DOUBLE_PRESS_WINDOW);
+    assert!(matches!(
+        recv_event(&received),
+        ButtonRuntimeEvent::Ended {
+            reason: EndReason::Released,
+            ..
+        }
+    ));
+    assert!(owner.shutdown());
 }
 
 #[test]

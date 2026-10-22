@@ -77,7 +77,7 @@ impl RockerTarget {
 /// Whether a rocker binding does anything. Unbound and `None` both leave the
 /// secondary click alone.
 pub(crate) fn rocker_binding_enabled(binding: &Binding) -> bool {
-    matches!(binding, Binding::LongPress(_)) || binding.click_action() != Action::None
+    binding.is_timed() || binding.click_action() != Action::None
 }
 
 /// Shared, atomically-published [`HookMaps`], threaded between the config owner
@@ -439,7 +439,7 @@ fn handle_lost_button(id: ButtonId, dispatcher: &ActionDispatcher) -> EventDispo
 }
 
 fn binding_is_native_click(id: ButtonId, binding: &Binding) -> bool {
-    !matches!(binding, Binding::LongPress(_)) && is_native_click(id, &binding.click_action())
+    !binding.is_timed() && is_native_click(id, &binding.click_action())
 }
 
 /// Press of a remapped single-action button: suppress when the action was

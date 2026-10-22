@@ -163,6 +163,7 @@ fn document(icon: AppIcon) -> &'static str {
     match icon {
         AppIcon::Openlogi => "design/icon/openlogi.icon",
         AppIcon::Prism => "design/icon/openlogi-prism.icon",
+        AppIcon::Trackball => "design/icon/openlogi-trackball.icon",
     }
 }
 

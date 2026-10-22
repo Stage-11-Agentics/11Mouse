@@ -262,6 +262,7 @@ fn icon_label(icon: AppIcon) -> SharedString {
     match icon {
         AppIcon::Openlogi => "OpenLogi".into(),
         AppIcon::Prism => "Prism".into(),
+        AppIcon::Trackball => "Trackball".into(),
     }
 }
 
