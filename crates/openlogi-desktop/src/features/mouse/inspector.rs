@@ -12,7 +12,9 @@ use gpui_component::{
     Disableable as _, Selectable as _, button::Button, h_flex, input::InputState,
     scroll::ScrollableElement as _, v_flex,
 };
-use openlogi_core::binding::{Action, ButtonId, GestureDirection, default_binding};
+use openlogi_core::binding::{
+    Action, ButtonId, DoublePressBinding, GestureDirection, PressCount, default_binding,
+};
 
 use super::hotspots::MouseControlId;
 use super::thumbwheel::ThumbwheelPreset;
@@ -32,9 +34,11 @@ pub(super) const INSPECTOR_W: f32 = 328.;
 pub(super) struct BindingInspectorData<'a> {
     pub selected: Option<MouseControlId>,
     pub gesture_direction: Option<GestureDirection>,
+    pub double_press: Option<PressCount>,
     pub action_picker_open: bool,
     pub bindings: &'a BTreeMap<ButtonId, Action>,
     pub gesture_maps: &'a BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+    pub double_presses: &'a BTreeMap<ButtonId, DoublePressBinding>,
     pub dpi_gestures: bool,
     pub editing_app: Option<&'a str>,
     pub overridden: Option<&'a BTreeMap<ButtonId, Action>>,
@@ -143,6 +147,18 @@ fn button_inspector(
     {
         return inherited_gesture_inspector(button, app, picker, pal, cx);
     }
+    let double_press = data.double_presses.get(&button);
+    if data.editing_app.is_none()
+        && let Some(binding) = double_press
+    {
+        return double_press_inspector(button, binding, data.double_press, picker, pal, cx);
+    }
+    if let Some(app) = data.editing_app
+        && !overridden
+        && let Some(binding) = double_press
+    {
+        return inherited_double_press_inspector(button, binding, app, picker, pal, cx);
+    }
 
     let action = data
         .bindings
@@ -193,33 +209,10 @@ fn button_inspector(
             ))
         })
         .when(can_enable_gestures(button, data.editing_app), |panel| {
-            let observer = picker.view.clone();
-            let unavailable = button == ButtonId::DpiToggle && !data.dpi_gestures;
-            let use_gestures = control_button("inspector-use-gestures")
-                .label(tr!("actions.use_gestures"))
-                .disabled(unavailable)
-                .on_click(move |_, _, cx| {
-                    AppState::apply(cx, |state| state.commit_gesture_mode(button, true));
-                    observer.update(cx, |view, cx| {
-                        view.set_gesture_selected_dir(Some(GestureDirection::Click));
-                        cx.notify();
-                    });
-                });
-            panel
-                // A disabled button cannot be clicked, so it takes no brackets.
-                .child(if unavailable {
-                    div().w_full().child(use_gestures.w_full())
-                } else {
-                    row_action("inspector-use-gestures", use_gestures, pal)
-                })
-                .when(unavailable, |panel| {
-                    panel.child(
-                        div()
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .child(tr!("actions.dpi_gestures_unavailable")),
-                    )
-                })
+            panel.child(use_gestures_row(button, data.dpi_gestures, picker, pal))
+        })
+        .when(can_enable_double_press(button, data.editing_app), |panel| {
+            panel.child(use_double_press_row(button, picker, pal))
         })
         .when(picker.open, |panel| {
             panel.child(action_library(
@@ -231,6 +224,68 @@ fn button_inspector(
                 cx,
             ))
         })
+}
+
+/// The control that puts `button` into gesture mode, disabled with its reason
+/// when the device cannot report DPI-button swipes.
+fn use_gestures_row(
+    button: ButtonId,
+    dpi_gestures: bool,
+    picker: ActionPickerContext<'_>,
+    pal: Palette,
+) -> gpui::Div {
+    let observer = picker.view.clone();
+    let unavailable = button == ButtonId::DpiToggle && !dpi_gestures;
+    let use_gestures = control_button("inspector-use-gestures")
+        .label(tr!("actions.use_gestures"))
+        .disabled(unavailable)
+        .on_click(move |_, _, cx| {
+            AppState::apply(cx, |state| state.commit_gesture_mode(button, true));
+            observer.update(cx, |view, cx| {
+                view.set_gesture_selected_dir(Some(GestureDirection::Click));
+                cx.notify();
+            });
+        });
+    v_flex()
+        .w_full()
+        .gap_3()
+        // A disabled button cannot be clicked, so it takes no brackets.
+        .child(if unavailable {
+            div().w_full().child(use_gestures.w_full())
+        } else {
+            row_action("inspector-use-gestures", use_gestures, pal)
+        })
+        .when(unavailable, |panel| {
+            panel.child(
+                div()
+                    .text_caption()
+                    .text_color(pal.text_muted)
+                    .child(tr!("actions.dpi_gestures_unavailable")),
+            )
+        })
+}
+
+/// The control that puts `button` into double-press mode, opening the second
+/// press for editing since that is the one the user came to set.
+fn use_double_press_row(
+    button: ButtonId,
+    picker: ActionPickerContext<'_>,
+    pal: Palette,
+) -> gpui::Div {
+    let observer = picker.view.clone();
+    row_action(
+        "inspector-use-double-press",
+        control_button("inspector-use-double-press")
+            .label(tr!("actions.use_double_press"))
+            .on_click(move |_, _, cx| {
+                AppState::apply(cx, |state| state.commit_double_press_mode(button, true));
+                observer.update(cx, |view, cx| {
+                    view.set_double_press_selected(Some(PressCount::Double));
+                    cx.notify();
+                });
+            }),
+        pal,
+    )
 }
 
 fn inherited_gesture_inspector(
@@ -409,6 +464,206 @@ fn gesture_directions(
                         })
                 }),
         )
+}
+
+fn double_press_inspector(
+    button: ButtonId,
+    binding: &DoublePressBinding,
+    selected_press: Option<PressCount>,
+    picker: ActionPickerContext<'_>,
+    pal: Palette,
+    cx: &Context<MouseModelView>,
+) -> gpui::Div {
+    let press = selected_press.unwrap_or(PressCount::Single);
+    let current = binding.action(press).clone();
+    let observer = picker.view.clone();
+    let on_pick: PickFn = Rc::new(move |action, _window, cx| {
+        AppState::apply(cx, |state| {
+            state.commit_double_press_action(button, press, action)
+        });
+        observer.update(cx, |view, cx| {
+            view.close_action_picker();
+            cx.notify();
+        });
+    });
+    let turn_off = picker.view.clone();
+
+    v_flex()
+        .gap_3()
+        .child(inspector_heading(
+            tr!(button.translation_key()),
+            Some(tr!("actions.double_press")),
+            pal,
+        ))
+        .child(press_rows(press, binding, picker.view, pal))
+        .child(
+            div()
+                .text_caption()
+                .text_color(pal.text_muted)
+                .child(tr!("actions.double_press_hint")),
+        )
+        .child(current_action_card(&current, picker, pal))
+        .child(row_action(
+            "inspector-double-press-single-action",
+            control_button("inspector-double-press-single-action")
+                .label(tr!("actions.use_a_single_action"))
+                .on_click(move |_, _, cx| {
+                    AppState::apply(cx, |state| state.commit_double_press_mode(button, false));
+                    turn_off.update(cx, |view, cx| {
+                        view.set_double_press_selected(None);
+                        cx.notify();
+                    });
+                }),
+            pal,
+        ))
+        .when(picker.open, |panel| {
+            panel.child(action_library(
+                "inspector-double-press-action",
+                Some(&current),
+                picker.search,
+                &on_pick,
+                pal,
+                cx,
+            ))
+        })
+}
+
+fn inherited_double_press_inspector(
+    button: ButtonId,
+    binding: &DoublePressBinding,
+    app: &str,
+    picker: ActionPickerContext<'_>,
+    pal: Palette,
+    cx: &Context<MouseModelView>,
+) -> gpui::Div {
+    let observer = picker.view.clone();
+    let on_pick: PickFn = Rc::new(move |action, _window, cx| {
+        AppState::apply(cx, |state| state.commit_binding(button, action));
+        observer.update(cx, |view, cx| {
+            view.close_action_picker();
+            cx.notify();
+        });
+    });
+    let edit_default = picker.view.clone();
+    v_flex()
+        .gap_3()
+        .child(inspector_heading(
+            tr!(button.translation_key()),
+            Some(tr!("profiles.inherited_from_default")),
+            pal,
+        ))
+        .child(selection_card(
+            "inspector-current-double-press-summary",
+            tr!("actions.current_action"),
+            double_press_summary(binding),
+            picker,
+            pal,
+        ))
+        .child(div().text_caption().text_color(pal.text_muted).child(tr!(
+            "actions.app_profile_action_replaces_double_press",
+            app => app.to_string()
+        )))
+        .child(row_action(
+            "inspector-edit-default-double-press",
+            control_button("inspector-edit-default-double-press")
+                .label(tr!("actions.edit_default_double_press"))
+                .on_click(move |_, _, cx| {
+                    AppState::apply(cx, |state| state.set_editing_app(None));
+                    edit_default.update(cx, |view, cx| {
+                        view.set_double_press_selected(Some(PressCount::Single));
+                        cx.notify();
+                    });
+                }),
+            pal,
+        ))
+        .when(picker.open, |panel| {
+            panel.child(action_library(
+                "inspector-double-press-override",
+                None,
+                picker.search,
+                &on_pick,
+                pal,
+                cx,
+            ))
+        })
+}
+
+/// One row per press, each naming its action, like the gesture directions.
+fn press_rows(
+    active: PressCount,
+    binding: &DoublePressBinding,
+    view: &Entity<MouseModelView>,
+    pal: Palette,
+) -> impl IntoElement {
+    v_flex()
+        .gap_1()
+        .child(editor_section(tr!("actions.press"), pal))
+        .children(
+            PressCount::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(index, press)| {
+                    let selected = press == active;
+                    let view = view.clone();
+                    MenuRow::new(("inspector-press", index))
+                        .selected(selected)
+                        .role(Role::Button)
+                        .child(
+                            h_flex()
+                                .min_w_0()
+                                .gap_2()
+                                .child(row_glyph(press_icon(press), selected, pal))
+                                .child(
+                                    v_flex()
+                                        .min_w_0()
+                                        .child(
+                                            div().text_body().child(tr!(press.translation_key())),
+                                        )
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_caption()
+                                                .text_color(if selected {
+                                                    pal.inv_fg
+                                                } else {
+                                                    pal.text_muted
+                                                })
+                                                .child(localized_action_label(
+                                                    binding.action(press),
+                                                )),
+                                        ),
+                                ),
+                        )
+                        .when(selected, |row| row.child(selected_mark(pal)))
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |view, cx| {
+                                view.set_double_press_selected(Some(press));
+                                cx.notify();
+                            });
+                        })
+                }),
+        )
+}
+
+fn press_icon(press: PressCount) -> &'static str {
+    match press {
+        PressCount::Single => "action-icons/press-once.svg",
+        PressCount::Double => "action-icons/press-twice.svg",
+    }
+}
+
+fn double_press_summary(binding: &DoublePressBinding) -> gpui::SharedString {
+    tr!(
+        "actions.double_press_summary",
+        single => localized_action_label(binding.single()).to_string(),
+        double => localized_action_label(binding.double()).to_string()
+    )
+}
+
+/// Whether the default-profile inspector may put `button` into double-press
+/// mode. Per-app bindings are single-action overrides.
+fn can_enable_double_press(button: ButtonId, editing_app: Option<&str>) -> bool {
+    editing_app.is_none() && button.supports_double_press()
 }
 
 /// Whether the default-profile inspector may promote `button` into gesture

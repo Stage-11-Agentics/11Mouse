@@ -79,6 +79,47 @@ impl DoublePressBinding {
     pub const fn double(&self) -> &Action {
         &self.double
     }
+
+    /// The action bound to one press of the pair.
+    #[must_use]
+    pub const fn action(&self, press: PressCount) -> &Action {
+        match press {
+            PressCount::Single => &self.single,
+            PressCount::Double => &self.double,
+        }
+    }
+
+    /// Rebind one press of the pair, leaving the other as it was.
+    pub fn set_action(&mut self, press: PressCount, action: Action) {
+        match press {
+            PressCount::Single => self.single = action,
+            PressCount::Double => self.double = action,
+        }
+    }
+}
+
+/// One press of a [`DoublePressBinding`]: a lone press, or the second press
+/// inside [`DOUBLE_PRESS_WINDOW`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum PressCount {
+    /// A press that no second press follows.
+    Single,
+    /// The second press of a double press.
+    Double,
+}
+
+impl PressCount {
+    /// Both presses, in the order an editor lists them.
+    pub const ALL: [Self; 2] = [Self::Single, Self::Double];
+
+    /// Locale key for this press's name.
+    #[must_use]
+    pub const fn translation_key(self) -> &'static str {
+        match self {
+            PressCount::Single => "actions.single_press",
+            PressCount::Double => "actions.double_press",
+        }
+    }
 }
 
 /// What a single rebindable [`ButtonId`](crate::binding::ButtonId) does: one

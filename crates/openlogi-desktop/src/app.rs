@@ -5,6 +5,7 @@ use gpui::{
 };
 use gpui_base::Button as BaseButton;
 use gpui_component::{TitleBar, h_flex, v_flex};
+use openlogi_core::binding::ButtonId;
 use openlogi_core::device::{Capabilities, DeviceKind};
 use openlogi_ipc::InventoryHealth;
 use tracing::{info, warn};
@@ -157,15 +158,19 @@ impl DetailTab {
 
 /// A one-shot screen request read from [`PreviewOpen::ENV`] at startup, so
 /// screenshots can open straight onto a device's detail tab:
-/// `device:<position>:<buttons|ring|pointer|device>`. The position counts
-/// gallery cards in the order the gallery shows them (connected first), from
-/// zero, in the first inventory snapshot that has any device. Any other value
-/// is ignored here; specs for other windows are not this view's concern.
+/// `device:<position>:<buttons|ring|pointer|device>`, or
+/// `device:<position>:buttons:<Button>` to open the inspector on one control
+/// (`Back`, by its config name). The position counts gallery cards in the
+/// order the gallery shows them (connected first), from zero, in the first
+/// inventory snapshot that has any device. Any other value is ignored here;
+/// specs for other windows are not this view's concern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PreviewOpen {
     /// Zero-based position of the card in the gallery's order.
     position: usize,
     tab: DetailTab,
+    /// The control the Buttons tab opens with selected.
+    button: Option<ButtonId>,
 }
 
 impl PreviewOpen {
@@ -176,7 +181,19 @@ impl PreviewOpen {
     }
 
     fn parse(spec: &str) -> Option<Self> {
-        let (position, tab) = spec.strip_prefix("device:")?.split_once(':')?;
+        let (position, rest) = spec.strip_prefix("device:")?.split_once(':')?;
+        let (tab, button) = match rest.split_once(':') {
+            Some(("buttons", name)) => (
+                "buttons",
+                Some(
+                    ButtonId::ALL
+                        .into_iter()
+                        .find(|button| format!("{button:?}") == name)?,
+                ),
+            ),
+            Some(_) => return None,
+            None => (rest, None),
+        };
         let tab = match tab {
             "buttons" => DetailTab::Buttons,
             "ring" => DetailTab::ActionsRing,
@@ -187,6 +204,7 @@ impl PreviewOpen {
         Some(Self {
             position: position.parse().ok()?,
             tab,
+            button,
         })
     }
 }
@@ -416,6 +434,10 @@ impl AppView {
         cx.defer_in(window, move |this, _window, cx| {
             this.open_device(record_key, cx);
             this.active_tab = preview.tab;
+            if let Some(button) = preview.button {
+                this.mouse_model
+                    .update(cx, |model, _| model.preview_select(button));
+            }
             cx.notify();
         });
     }

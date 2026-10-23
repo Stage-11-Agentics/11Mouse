@@ -13,7 +13,7 @@ use gpui_component::{
     input::{InputEvent, InputState},
     v_flex,
 };
-use openlogi_core::binding::{Action, ButtonId, GestureDirection};
+use openlogi_core::binding::{Action, ButtonId, DoublePressBinding, GestureDirection, PressCount};
 
 use super::geometry::{
     LabelDistribution, asset_dimensions_for_png, asset_has_button_labels, asset_hotspots_for_png,
@@ -66,6 +66,7 @@ struct MouseWorkspaceData<'a> {
     active: Option<MouseControlId>,
     bindings: &'a BTreeMap<ButtonId, Action>,
     gesture_maps: &'a BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+    double_presses: &'a BTreeMap<ButtonId, DoublePressBinding>,
     glow: Option<(Arc<GlowGeometry>, Hsla)>,
     thumbwheel: bool,
     dpi_gestures: bool,
@@ -85,6 +86,7 @@ impl<'a> MouseWorkspaceData<'a> {
                 .map(MouseControlId::from_active_button),
             bindings: state.button_bindings(),
             gesture_maps: state.gesture_bindings(),
+            double_presses: state.double_press_bindings(),
             glow: state
                 .current_record()
                 .and_then(|record| keyboard_glow(state, record)),
@@ -108,6 +110,7 @@ impl<'a> MouseWorkspaceData<'a> {
     fn empty(
         bindings: &'a BTreeMap<ButtonId, Action>,
         gesture_maps: &'a BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+        double_presses: &'a BTreeMap<ButtonId, DoublePressBinding>,
     ) -> Self {
         Self {
             device_key: None,
@@ -115,6 +118,7 @@ impl<'a> MouseWorkspaceData<'a> {
             active: None,
             bindings,
             gesture_maps,
+            double_presses,
             glow: None,
             thumbwheel: false,
             dpi_gestures: false,
@@ -132,8 +136,14 @@ pub struct MouseModelView {
     selected: Option<MouseControlId>,
     /// The gesture direction whose action is open in the fixed inspector.
     gesture_active_dir: Option<GestureDirection>,
+    /// The press of a double-press binding whose action is open in the
+    /// fixed inspector.
+    double_press_active: Option<PressCount>,
     action_picker_open: bool,
     action_search: Entity<InputState>,
+    /// A control the screenshot hook asked to open selected, applied once a
+    /// device is on screen (opening one resets the selection).
+    preview_select: Option<ButtonId>,
     _state_obs: Subscription,
 }
 
@@ -162,8 +172,10 @@ impl MouseModelView {
             hovered: None,
             selected: None,
             gesture_active_dir: None,
+            double_press_active: None,
             action_picker_open: false,
             action_search,
+            preview_select: None,
             _state_obs: state_obs,
         }
     }
@@ -173,6 +185,19 @@ impl MouseModelView {
     pub(crate) fn set_gesture_selected_dir(&mut self, dir: Option<GestureDirection>) {
         self.gesture_active_dir = dir;
         self.action_picker_open = false;
+    }
+
+    /// Set (or clear) the press of a double-press binding the inspector edits.
+    /// Callers must `cx.notify()` to re-render.
+    pub(crate) fn set_double_press_selected(&mut self, press: Option<PressCount>) {
+        self.double_press_active = press;
+        self.action_picker_open = false;
+    }
+
+    /// Open the inspector on `button` once the next device is on screen. Only
+    /// the screenshot hook calls this.
+    pub(crate) fn preview_select(&mut self, button: ButtonId) {
+        self.preview_select = Some(button);
     }
 
     pub(super) fn toggle_action_picker(&mut self) {
@@ -191,13 +216,26 @@ impl MouseModelView {
         self.hovered = None;
         self.selected = None;
         self.gesture_active_dir = None;
+        self.double_press_active = None;
         self.action_picker_open = false;
+    }
+
+    /// Follow the selected device, then apply a pending screenshot selection
+    /// once one is on screen.
+    fn sync_device(&mut self, device_key: Option<DeviceKey>) {
+        self.reset_for_device(device_key);
+        if self.current_device_key.is_some()
+            && let Some(button) = self.preview_select.take()
+        {
+            self.select(MouseControlId::from_active_button(button));
+        }
     }
 
     fn select(&mut self, control: MouseControlId) {
         if self.selected != Some(control) {
             self.selected = Some(control);
             self.gesture_active_dir = None;
+            self.double_press_active = None;
             self.action_picker_open = false;
         }
     }
@@ -225,6 +263,35 @@ fn set_control_hovered(
     });
 }
 
+/// The buttons whose global gesture or double-press shape the canvas labels
+/// name: all of them in the global profile, and in a per-app profile those
+/// the app does not override.
+pub(super) struct GlobalShapes {
+    pub(super) gesture_buttons: Vec<ButtonId>,
+    pub(super) double_presses: BTreeMap<ButtonId, DoublePressBinding>,
+}
+
+impl GlobalShapes {
+    fn shown(
+        gesture_maps: &BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+        double_presses: &BTreeMap<ButtonId, DoublePressBinding>,
+        editing_app: bool,
+        overridden: Option<&BTreeMap<ButtonId, Action>>,
+    ) -> Self {
+        let inherits = |button: &ButtonId| {
+            !editing_app || !overridden.is_some_and(|overrides| overrides.contains_key(button))
+        };
+        Self {
+            gesture_buttons: gesture_maps.keys().copied().filter(inherits).collect(),
+            double_presses: double_presses
+                .iter()
+                .filter(|(button, _)| inherits(button))
+                .map(|(button, binding)| (*button, binding.clone()))
+                .collect(),
+        }
+    }
+}
+
 impl Render for MouseModelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::ui::components::localize_placeholder(
@@ -233,31 +300,32 @@ impl Render for MouseModelView {
             window,
             cx,
         );
-        let (empty_bindings, empty_gesture_maps) = (BTreeMap::new(), BTreeMap::new());
+        let (empty_bindings, empty_gesture_maps, empty_double_presses) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         let MouseWorkspaceData {
             device_key,
             asset,
             active,
             bindings,
             gesture_maps,
+            double_presses,
             glow,
             thumbwheel,
             dpi_gestures,
             editing_app,
             overridden,
-        } = MouseWorkspaceData::read(cx)
-            .unwrap_or_else(|| MouseWorkspaceData::empty(&empty_bindings, &empty_gesture_maps));
+        } = MouseWorkspaceData::read(cx).unwrap_or_else(|| {
+            MouseWorkspaceData::empty(&empty_bindings, &empty_gesture_maps, &empty_double_presses)
+        });
 
-        self.reset_for_device(device_key);
+        self.sync_device(device_key);
 
-        let gesture_buttons: Vec<ButtonId> = gesture_maps
-            .keys()
-            .copied()
-            .filter(|button| {
-                editing_app.is_none()
-                    || !overridden.is_some_and(|overrides| overrides.contains_key(button))
-            })
-            .collect();
+        let shapes = GlobalShapes::shown(
+            gesture_maps,
+            double_presses,
+            editing_app.is_some(),
+            overridden,
+        );
 
         let viewport_h = f32::from(window.viewport_size().height);
         let viewport_w = f32::from(window.viewport_size().width);
@@ -297,7 +365,7 @@ impl Render for MouseModelView {
             .child(breathing_art)
             .child(leader_canvas)
             .children(labels_outer.iter().enumerate().map(|(idx, label)| {
-                let binding = binding_label_for_control(label.id, bindings, &gesture_buttons);
+                let binding = binding_label_for_control(label.id, bindings, &shapes);
                 label_control(
                     idx,
                     *label,
@@ -314,9 +382,11 @@ impl Render for MouseModelView {
             BindingInspectorData {
                 selected: self.selected,
                 gesture_direction: self.gesture_active_dir,
+                double_press: self.double_press_active,
                 action_picker_open: self.action_picker_open,
                 bindings,
                 gesture_maps,
+                double_presses,
                 dpi_gestures,
                 editing_app: editing_app.as_deref(),
                 overridden,

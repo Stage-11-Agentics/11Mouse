@@ -8,6 +8,7 @@ use crate::hid::{Dpi, SmartShiftAutoDisengage, SmartShiftThreshold, TunableTorqu
 
 mod app_settings;
 mod device_settings;
+mod double_press;
 mod files;
 mod gestures;
 mod identity;

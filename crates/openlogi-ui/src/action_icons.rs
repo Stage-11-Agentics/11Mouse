@@ -68,6 +68,9 @@ const ACTION_ICONS: &[(&str, &[u8])] = &[
     ("action-icons/palette.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/palette.svg"))),
     ("action-icons/pencil.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/pencil.svg"))),
     ("action-icons/play.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/play.svg"))),
+    // Not lucide: drawn for the double-press editor in its stroke style.
+    ("action-icons/press-once.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/press-once.svg"))),
+    ("action-icons/press-twice.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/press-twice.svg"))),
     ("action-icons/redo-2.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/redo-2.svg"))),
     ("action-icons/refresh-cw.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/refresh-cw.svg"))),
     ("action-icons/rotate-ccw.svg", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/action-icons/rotate-ccw.svg"))),

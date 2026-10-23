@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::binding::ActionRingConfig;
 
 mod device;
+mod double_press;
 #[cfg(feature = "fs")]
 mod file;
 mod function_key;

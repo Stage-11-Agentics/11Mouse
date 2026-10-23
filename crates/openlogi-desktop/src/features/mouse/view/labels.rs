@@ -23,7 +23,7 @@ use gpui_base::Button as BaseButton;
 use gpui_component::h_flex;
 use openlogi_core::binding::{Action, ButtonId, default_binding};
 
-use super::{LABEL_W, ModelRect, MouseModelView, SIDE_GAP, set_control_hovered};
+use super::{GlobalShapes, LABEL_W, ModelRect, MouseModelView, SIDE_GAP, set_control_hovered};
 
 /// Room a status square takes in a label's name row, reserved whether or not
 /// it is drawn, so the name never moves when the control is pressed.
@@ -170,13 +170,23 @@ impl RenderOnce for LabelTrigger {
 pub(super) fn binding_label_for_control(
     control: MouseControlId,
     bindings: &std::collections::BTreeMap<ButtonId, Action>,
-    gesture_buttons: &[ButtonId],
+    shapes: &GlobalShapes,
 ) -> SharedString {
     if control
         .button()
-        .is_some_and(|button| gesture_buttons.contains(&button))
+        .is_some_and(|button| shapes.gesture_buttons.contains(&button))
     {
         return tr!("actions.five_directions");
+    }
+    if let Some(binding) = control
+        .button()
+        .and_then(|button| shapes.double_presses.get(&button))
+    {
+        return tr!(
+            "actions.double_press_summary",
+            single => localized_action_label(binding.single()).to_string(),
+            double => localized_action_label(binding.double()).to_string()
+        );
     }
 
     match control {

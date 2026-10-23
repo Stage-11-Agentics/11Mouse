@@ -1,5 +1,5 @@
 use super::home::{connection_icon_path, ordered_device_indices};
-use super::{Capabilities, DetailTab, DeviceKind, DeviceRecord, PreviewOpen};
+use super::{ButtonId, Capabilities, DetailTab, DeviceKind, DeviceRecord, PreviewOpen};
 use crate::ui::battery::{battery_charging_no_reading, battery_needs_attention};
 use openlogi_core::device::{
     BatteryInfo, BatteryLevel, BatteryStatus, DeviceTransports, LightCapabilities, LightValueRange,
@@ -294,6 +294,15 @@ fn preview_open_parses_device_specs_and_ignores_the_rest() {
         Some(PreviewOpen {
             position: 0,
             tab: DetailTab::Buttons,
+            button: None,
+        })
+    );
+    assert_eq!(
+        PreviewOpen::parse("device:0:buttons:Back"),
+        Some(PreviewOpen {
+            position: 0,
+            tab: DetailTab::Buttons,
+            button: Some(ButtonId::Back),
         })
     );
     assert_eq!(
@@ -301,6 +310,7 @@ fn preview_open_parses_device_specs_and_ignores_the_rest() {
         Some(PreviewOpen {
             position: 2,
             tab: DetailTab::ActionsRing,
+            button: None,
         })
     );
     assert_eq!(
@@ -319,6 +329,7 @@ fn preview_open_parses_device_specs_and_ignores_the_rest() {
         "device:-1:buttons",
         "device:0:lighting",
         "device:0:buttons:extra",
+        "device:0:ring:Back",
         "",
     ] {
         assert_eq!(PreviewOpen::parse(ignored), None, "{ignored:?}");

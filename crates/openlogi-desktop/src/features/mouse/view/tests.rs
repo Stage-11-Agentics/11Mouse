@@ -87,9 +87,11 @@ fn a_selected_gesture_can_render_in_the_binding_inspector(cx: &mut TestAppContex
             BindingInspectorData {
                 selected: Some(MouseControlId::Button(ButtonId::MiddleClick)),
                 gesture_direction: Some(GestureDirection::Up),
+                double_press: None,
                 action_picker_open: false,
                 bindings: &bindings,
                 gesture_maps: &gesture_maps,
+                double_presses: &BTreeMap::new(),
                 dpi_gestures: false,
                 editing_app: None,
                 overridden: None,

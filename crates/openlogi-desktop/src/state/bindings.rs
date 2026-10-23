@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use openlogi_core::binding::{Action, Binding, ButtonId, GestureDirection};
+use openlogi_core::binding::{
+    Action, Binding, ButtonId, DoublePressBinding, GestureDirection, PressCount,
+};
 use openlogi_core::bindings::{bindings_for, hidpp_gesture_maps_for, oshook_gestures_for};
 use openlogi_core::config::{Config, KeyTrigger};
 use tracing::debug;
@@ -31,6 +33,8 @@ pub(super) struct BindingState {
     button_bindings: BTreeMap<ButtonId, Action>,
     /// Device-global per-direction gesture bindings.
     gesture_bindings: BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+    /// Device-global double-press bindings.
+    double_presses: BTreeMap<ButtonId, DoublePressBinding>,
     /// Global keyboard F-key bindings (Esc + F1-F19).
     keyboard_bindings: BTreeMap<KeyTrigger, Action>,
 }
@@ -42,6 +46,7 @@ impl BindingState {
             active_button: None,
             button_bindings: BTreeMap::new(),
             gesture_bindings: BTreeMap::new(),
+            double_presses: BTreeMap::new(),
             keyboard_bindings: config.keyboard.bindings.clone(),
         };
         state.refresh_device(config, persistent_key);
@@ -77,6 +82,7 @@ impl BindingState {
         let gesture_bindings = gesture_maps_for(config, persistent_key);
         self.button_bindings = button_bindings;
         self.gesture_bindings = gesture_bindings;
+        self.double_presses = double_presses_for(config, persistent_key);
     }
 
     fn restore(&mut self, config: &Config, persistent_key: Option<&str>) {
@@ -95,6 +101,23 @@ fn gesture_maps_for(
     let mut maps = hidpp_gesture_maps_for(config, Some(key), None);
     maps.extend(oshook_gestures_for(config, Some(key), None));
     maps
+}
+
+fn double_presses_for(
+    config: &Config,
+    persistent_key: Option<&str>,
+) -> BTreeMap<ButtonId, DoublePressBinding> {
+    let Some(key) = persistent_key else {
+        return BTreeMap::new();
+    };
+    config
+        .stored_bindings(key)
+        .into_iter()
+        .filter_map(|(button, binding)| match binding {
+            Binding::DoublePress(binding) => Some((button, binding)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Write both halves of a thumb-wheel preset into `app`'s profile, or the
@@ -164,6 +187,13 @@ impl AppState {
     #[must_use]
     pub fn gesture_bindings(&self) -> &BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>> {
         &self.bindings.gesture_bindings
+    }
+
+    /// Device-global double-press bindings for the selected device. Like
+    /// gesture maps they live only in the global profile.
+    #[must_use]
+    pub fn double_press_bindings(&self) -> &BTreeMap<ButtonId, DoublePressBinding> {
+        &self.bindings.double_presses
     }
 
     /// Global keyboard F-key bindings.
@@ -494,6 +524,68 @@ impl AppState {
             .edit(|config| config.set_gesture_direction(&key, button, direction, action));
         // The agent owns the gesture watcher; have it rebuild from config.
         self.persist_and_reload("gesture binding");
+        events
+    }
+
+    /// Turn double-press mode on or off for one button of the current device.
+    /// Global profile only, for the same reason as gesture mode: a per-app
+    /// entry holds one `Action`.
+    pub fn commit_double_press_mode(&mut self, button: ButtonId, enabled: bool) -> StateEvents {
+        let events = self.for_current_device(StateEvent::BindingsChanged);
+        if enabled && !button.supports_double_press() {
+            debug!(?button, "double press is not supported for this control");
+            return events;
+        }
+        let Some(key) = self
+            .current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map(str::to_string)
+        else {
+            return events;
+        };
+        if self.editing_app().is_some() {
+            debug!(?button, "double press is not editable in a per-app profile");
+            return events;
+        }
+        if self.config.double_press(&key, button).is_some() == enabled {
+            return events;
+        }
+        self.config
+            .edit(|config| config.set_double_press_mode(&key, button, enabled));
+        self.refresh_binding_projections();
+        self.persist_and_reload("double-press mode change");
+        events
+    }
+
+    /// Update one press of `button`'s double-press binding in memory, on disk,
+    /// and (via reload) in the agent.
+    pub fn commit_double_press_action(
+        &mut self,
+        button: ButtonId,
+        press: PressCount,
+        action: Action,
+    ) -> StateEvents {
+        let events = self.for_current_device(StateEvent::BindingsChanged);
+        let Some(key) = self
+            .current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map(str::to_string)
+        else {
+            return events;
+        };
+        if self.editing_app().is_some() || self.config.double_press(&key, button).is_none() {
+            debug!(
+                ?button,
+                ?press,
+                "button is not in double-press mode here — ignoring the edit"
+            );
+            return events;
+        }
+        self.config.edit(|config| {
+            config.set_double_press_action(&key, button, press, action);
+        });
+        self.refresh_binding_projections();
+        self.persist_and_reload("double-press binding");
         events
     }
 }

@@ -171,6 +171,14 @@ impl ButtonId {
         self.is_os_hook_gesture_source() || self.is_hidpp_gesture_source()
     }
 
+    /// Whether the editor offers a double-press binding for this control: the
+    /// same captured buttons that may gesture, since the agent has to see
+    /// every press to time the second one.
+    #[must_use]
+    pub fn supports_double_press(self) -> bool {
+        self.supports_gesture_mode()
+    }
+
     /// Human-readable label for popovers and tooltips.
     #[must_use]
     pub fn label(self) -> &'static str {

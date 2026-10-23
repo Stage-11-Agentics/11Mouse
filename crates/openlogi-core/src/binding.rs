@@ -42,4 +42,5 @@ pub use swipe::{
 };
 pub use value::{
     Binding, DOUBLE_PRESS_WINDOW, DoublePressBinding, LONG_PRESS_THRESHOLD, LongPressBinding,
+    PressCount,
 };

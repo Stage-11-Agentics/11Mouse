@@ -414,3 +414,48 @@ fn gesture_maps_cover_every_gesture_mode_button() {
         "a promoted OS-hook button gets its own menu simultaneously"
     );
 }
+
+#[test]
+fn double_press_mode_projects_both_presses_and_edits_one_at_a_time() {
+    let mut state = state_with_a_known_mouse();
+    let _ = state.commit_binding(ButtonId::Back, Action::Copy);
+    let _ = state.commit_double_press_mode(ButtonId::Back, true);
+
+    let binding = state
+        .double_press_bindings()
+        .get(&ButtonId::Back)
+        .cloned()
+        .expect("Back is in double-press mode");
+    assert_eq!(binding.single(), &Action::Copy);
+    assert_eq!(
+        state.button_bindings().get(&ButtonId::Back),
+        Some(&Action::Copy)
+    );
+
+    let _ = state.commit_double_press_action(ButtonId::Back, PressCount::Double, Action::Paste);
+    let binding = &state.double_press_bindings()[&ButtonId::Back];
+    assert_eq!(binding.single(), &Action::Copy);
+    assert_eq!(binding.double(), &Action::Paste);
+
+    let _ = state.commit_double_press_mode(ButtonId::Back, false);
+    assert!(state.double_press_bindings().is_empty());
+    assert_eq!(
+        state.button_bindings().get(&ButtonId::Back),
+        Some(&Action::Copy)
+    );
+}
+
+#[test]
+fn double_press_mode_is_not_editable_from_inside_a_per_app_profile() {
+    let mut state = state_editing("com.apple.Safari");
+
+    let _ = state.commit_double_press_mode(ButtonId::Back, true);
+
+    assert!(
+        state
+            .config
+            .double_press(KNOWN_MOUSE_KEY, ButtonId::Back)
+            .is_none(),
+        "a per-app profile must not change the global binding"
+    );
+}
