@@ -16,7 +16,7 @@ pub const LONG_PRESS_THRESHOLD: Duration = Duration::from_millis(500);
 /// How long after a release a second press of the same button still counts
 /// as a double press. A double-press binding holds its single action back for
 /// this long.
-pub const DOUBLE_PRESS_WINDOW: Duration = Duration::from_millis(300);
+pub const DOUBLE_PRESS_WINDOW: Duration = Duration::from_millis(200);
 
 /// The mutually exclusive actions of a threshold-based button binding.
 ///
