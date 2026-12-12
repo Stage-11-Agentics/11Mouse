@@ -311,9 +311,17 @@ pub const DEFAULT_ROSE_LEAN: u8 = 16;
 /// above it the hub, drawn at the arm distance, would run into the glyphs.
 pub const ROSE_LEAN_RANGE: std::ops::RangeInclusive<u8> = 6..=30;
 
+/// Default `break_at`: past this many points from the press point a rose's
+/// line breaks, so nothing is armed and letting go closes the ring.
+pub const DEFAULT_ROSE_BREAK_AT: u16 = 340;
+
+/// The shortest break a configured `break_at` is held to: shorter, and the
+/// line would break before the pointer cleared the disc's wedges.
+pub const ROSE_BREAK_AT_MIN: u16 = 80;
+
 /// What the overlay draws for one ring session: the style, and for a rose,
-/// its arm distance. Resolved by [`ActionRingConfig::look`], the one
-/// place a configured `lean` is clamped.
+/// its arm and break distances. Resolved by [`ActionRingConfig::look`], the
+/// one place a configured `lean` or `break_at` is clamped.
 ///
 /// Rides the agent-to-overlay wire inside the invocation: append-only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -325,6 +333,9 @@ pub enum ActionRingLook {
     Rose {
         /// Points of travel that arm a slot, within [`ROSE_LEAN_RANGE`].
         lean: u8,
+        /// Points from the press point past which the line breaks, at least
+        /// [`ROSE_BREAK_AT_MIN`]; `None`, it never breaks. Appended.
+        break_at: Option<u16>,
     },
 }
 
@@ -344,6 +355,13 @@ pub struct ActionRingConfig {
     /// A rose ring's arm distance in points. Ignored by the keypad.
     #[serde(default = "default_lean", skip_serializing_if = "is_default_lean")]
     pub lean: u8,
+    /// How far, in points from the press point, a rose's line reaches before
+    /// it breaks; `0`, it never breaks. Ignored by the keypad.
+    #[serde(
+        default = "default_break_at",
+        skip_serializing_if = "is_default_break_at"
+    )]
+    pub break_at: u16,
     /// Layout used when the foreground application has no override.
     #[serde(default)]
     pub default: ActionRingLayout,
@@ -359,6 +377,7 @@ impl Default for ActionRingConfig {
             haptics: true,
             style: ActionRingStyle::default(),
             lean: DEFAULT_ROSE_LEAN,
+            break_at: DEFAULT_ROSE_BREAK_AT,
             default: ActionRingLayout::default(),
             per_app: BTreeMap::new(),
         }
@@ -382,7 +401,8 @@ impl ActionRingConfig {
             .unwrap_or_else(|| self.default.clone())
     }
 
-    /// What the overlay should draw, with `lean` held to [`ROSE_LEAN_RANGE`].
+    /// What the overlay should draw, with `lean` held to [`ROSE_LEAN_RANGE`]
+    /// and a nonzero `break_at` to at least [`ROSE_BREAK_AT_MIN`].
     #[must_use]
     pub fn look(&self) -> ActionRingLook {
         match self.style {
@@ -391,6 +411,7 @@ impl ActionRingConfig {
                 lean: self
                     .lean
                     .clamp(*ROSE_LEAN_RANGE.start(), *ROSE_LEAN_RANGE.end()),
+                break_at: (self.break_at != 0).then(|| self.break_at.max(ROSE_BREAK_AT_MIN)),
             },
         }
     }
@@ -410,6 +431,18 @@ const fn default_lean() -> u8 {
 )]
 const fn is_default_lean(lean: &u8) -> bool {
     *lean == DEFAULT_ROSE_LEAN
+}
+
+const fn default_break_at() -> u16 {
+    DEFAULT_ROSE_BREAK_AT
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_default_break_at(break_at: &u16) -> bool {
+    *break_at == DEFAULT_ROSE_BREAK_AT
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {

@@ -91,7 +91,7 @@ impl RoseState {
         Self {
             centre: Rose::centre_on(frame.press, frame.display_size),
             pointer: frame.press,
-            arming: Arming::new(frame.rose.lean),
+            arming: Arming::new(frame.rose),
             hovered: None,
             over_hub: false,
             poll: None,
@@ -164,7 +164,7 @@ impl RingView {
         self.held = false;
         if let Some(rose) = self.rose.as_mut() {
             rose.frame.tracing = false;
-            rose.arming = Arming::new(rose.frame.rose.lean);
+            rose.arming = Arming::new(rose.frame.rose);
             rose.hovered = hovered.filter(|slot| self.invocation.slots.contains_key(slot));
             rose.over_hub = over_hub;
         }
@@ -268,7 +268,7 @@ impl RingView {
         rose.poll = None;
         rose.hovered = None;
         rose.over_hub = false;
-        rose.arming = Arming::new(rose.frame.rose.lean);
+        rose.arming = Arming::new(rose.frame.rose);
         std::mem::replace(&mut rose.frame.tracing, false)
     }
 

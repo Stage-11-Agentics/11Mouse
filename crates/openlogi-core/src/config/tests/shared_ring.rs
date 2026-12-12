@@ -3,7 +3,7 @@
 use super::*;
 use crate::binding::{
     Action, ActionRingConfig, ActionRingLayout, ActionRingLook, ActionRingSlot, ActionRingStyle,
-    DEFAULT_ROSE_LEAN, ROSE_LEAN_RANGE, RingAction,
+    DEFAULT_ROSE_BREAK_AT, DEFAULT_ROSE_LEAN, ROSE_BREAK_AT_MIN, ROSE_LEAN_RANGE, RingAction,
 };
 
 fn shared() -> Config {
@@ -90,19 +90,23 @@ fn a_ring_without_style_keys_stays_the_keypad() {
         .parse()
         .expect("reparse");
     let ring = written["action_ring"].as_table().expect("ring table");
-    for key in ["style", "lean"] {
+    for key in ["style", "lean", "break_at"] {
         assert!(!ring.contains_key(key), "{key} written for a keypad ring");
     }
 }
 
 #[test]
 fn a_rose_ring_parses_and_roundtrips() {
-    let cfg: Config =
-        toml::from_str("schema_version = 7\n[action_ring]\nstyle = \"rose\"\nlean = 20\n")
-            .expect("parse");
+    let cfg: Config = toml::from_str(
+        "schema_version = 7\n[action_ring]\nstyle = \"rose\"\nlean = 20\nbreak_at = 400\n",
+    )
+    .expect("parse");
     assert_eq!(
         cfg.action_ring("mouse").look(),
-        ActionRingLook::Rose { lean: 20 }
+        ActionRingLook::Rose {
+            lean: 20,
+            break_at: Some(400)
+        }
     );
     let restored = write_and_read(&cfg);
     assert_eq!(restored.action_ring, cfg.action_ring);
@@ -112,7 +116,8 @@ fn a_rose_ring_parses_and_roundtrips() {
     assert_eq!(
         plain.action_ring("mouse").look(),
         ActionRingLook::Rose {
-            lean: DEFAULT_ROSE_LEAN
+            lean: DEFAULT_ROSE_LEAN,
+            break_at: Some(DEFAULT_ROSE_BREAK_AT)
         }
     );
 }
@@ -126,13 +131,32 @@ fn a_rose_lean_is_held_to_its_range() {
             ..ActionRingConfig::default()
         };
         match ring.look() {
-            ActionRingLook::Rose { lean } => lean,
+            ActionRingLook::Rose { lean, .. } => lean,
             ActionRingLook::Keypad => panic!("a rose resolved to the keypad"),
         }
     };
     assert_eq!(lean_of(0), *ROSE_LEAN_RANGE.start());
     assert_eq!(lean_of(16), 16);
     assert_eq!(lean_of(255), *ROSE_LEAN_RANGE.end());
+}
+
+#[test]
+fn a_rose_break_of_zero_never_breaks_and_a_short_one_is_held_to_the_minimum() {
+    let break_of = |break_at: u16| {
+        let ring = ActionRingConfig {
+            style: ActionRingStyle::Rose,
+            break_at,
+            ..ActionRingConfig::default()
+        };
+        match ring.look() {
+            ActionRingLook::Rose { break_at, .. } => break_at,
+            ActionRingLook::Keypad => panic!("a rose resolved to the keypad"),
+        }
+    };
+    assert_eq!(break_of(0), None);
+    assert_eq!(break_of(1), Some(ROSE_BREAK_AT_MIN));
+    assert_eq!(break_of(340), Some(340));
+    assert_eq!(break_of(u16::MAX), Some(u16::MAX));
 }
 
 #[test]

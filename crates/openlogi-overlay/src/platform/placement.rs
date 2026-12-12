@@ -115,7 +115,9 @@ impl RingPlacement {
     #[must_use]
     pub(crate) fn for_look(self, look: ActionRingLook, tracing: bool) -> Self {
         match look {
-            ActionRingLook::Rose { lean } => self.for_rose(Rose::new(lean), tracing),
+            ActionRingLook::Rose { lean, break_at } => {
+                self.for_rose(Rose::new(lean, break_at), tracing)
+            }
             ActionRingLook::Keypad => self,
         }
     }

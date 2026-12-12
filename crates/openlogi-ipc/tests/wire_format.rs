@@ -262,8 +262,14 @@ fn action_ring_types() {
         // The released and selects flags, then the look's variant index.
         "2a010003437574000701026672010100",
     );
-    // A rose: variant 1, then the lean byte.
-    assert_wire(&ActionRingLook::Rose { lean: 16 }, "0110");
+    // A rose: variant 1, the lean byte, then the break as an optional varint.
+    assert_wire(
+        &ActionRingLook::Rose {
+            lean: 16,
+            break_at: Some(340),
+        },
+        "011001fb5401",
+    );
     // The literal flag is one byte between label and icon.
     assert_wire(
         &ActionRingPresentation {

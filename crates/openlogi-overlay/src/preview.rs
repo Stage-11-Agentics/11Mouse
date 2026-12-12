@@ -24,7 +24,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Bounds, Size, WindowBounds, WindowOptions, point, px};
-use openlogi_core::binding::{Action, ActionRingIcon, ActionRingLook, ActionRingSlot};
+use openlogi_core::binding::{
+    Action, ActionRingIcon, ActionRingLook, ActionRingSlot, DEFAULT_ROSE_BREAK_AT,
+    DEFAULT_ROSE_LEAN,
+};
 use openlogi_ipc::{ActionRingInvocation, ActionRingPresentation};
 use tokio::sync::mpsc;
 
@@ -150,7 +153,7 @@ pub(crate) fn run(which: &str) {
         (WINDOW_SIZE, WINDOW_SIZE)
     };
     let rose = rose.then(|| RoseFrame {
-        rose: Rose::new(openlogi_core::binding::DEFAULT_ROSE_LEAN),
+        rose: Rose::new(DEFAULT_ROSE_LEAN, Some(DEFAULT_ROSE_BREAK_AT)),
         display_origin: (f64::from(x), f64::from(y)),
         display_size: (width, height),
         press: pair("OPENLOGI_RING_PREVIEW_PRESS").unwrap_or((150.0, 150.0)),
@@ -169,7 +172,8 @@ pub(crate) fn run(which: &str) {
         trigger_released: false,
         release_selects: false,
         look: rose.map_or(ActionRingLook::Keypad, |_| ActionRingLook::Rose {
-            lean: openlogi_core::binding::DEFAULT_ROSE_LEAN,
+            lean: DEFAULT_ROSE_LEAN,
+            break_at: Some(DEFAULT_ROSE_BREAK_AT),
         }),
     };
 

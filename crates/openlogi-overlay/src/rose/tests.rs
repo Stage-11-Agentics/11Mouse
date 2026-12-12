@@ -3,6 +3,11 @@ use ActionRingSlot as S;
 
 const ALL: fn(ActionRingSlot) -> bool = |_| true;
 
+/// The rose as shipped: a 16 pt lean and a break at 340 pt.
+fn stock() -> Arming {
+    Arming::new(Rose::new(16, Some(340)))
+}
+
 #[test]
 fn each_compass_direction_picks_its_own_slot() {
     let d = std::f32::consts::FRAC_1_SQRT_2;
@@ -41,7 +46,7 @@ fn a_sector_spans_22_5_degrees_either_side_of_its_point() {
 
 #[test]
 fn a_slot_arms_at_the_lean_and_lets_go_only_back_inside_the_hub() {
-    let mut arming = Arming::new(16.0);
+    let mut arming = stock();
     assert_eq!(arming.follow((0.0, -15.9), ALL), None, "short of the lean");
     assert_eq!(arming.follow((0.0, -16.0), ALL), Some(S::Top), "arms");
     assert_eq!(
@@ -60,42 +65,55 @@ fn a_slot_arms_at_the_lean_and_lets_go_only_back_inside_the_hub() {
 
 #[test]
 fn the_middle_arms_nothing_from_the_start() {
-    let mut arming = Arming::new(16.0);
+    let mut arming = stock();
     assert_eq!(arming.armed(), None, "opens with nothing armed");
     arming.follow((10.0, -11.0), ALL);
     assert_eq!(arming.armed(), None, "still inside the hub");
 }
 
 #[test]
-fn past_260_pt_the_line_breaks_and_mends_only_under_248() {
-    let mut arming = Arming::new(16.0);
-    assert_eq!(arming.follow((0.0, -260.0), ALL), Some(S::Top), "260 holds");
-    arming.follow((0.0, -261.0), ALL);
+fn past_340_pt_the_line_breaks_and_mends_only_under_328() {
+    let mut arming = stock();
+    assert_eq!(arming.follow((0.0, -340.0), ALL), Some(S::Top), "340 holds");
+    arming.follow((0.0, -341.0), ALL);
     assert!(arming.broken());
     assert_eq!(arming.armed(), None, "broken: nothing armed");
-    arming.follow((0.0, -250.0), ALL);
+    arming.follow((0.0, -330.0), ALL);
     assert!(arming.broken(), "no flicker at the break");
     assert_eq!(arming.armed(), None);
     assert_eq!(
-        arming.follow((0.0, -247.0), ALL),
+        arming.follow((0.0, -327.0), ALL),
         Some(S::Top),
-        "mends under 248 and arms, ticking again"
+        "mends under 328 and arms, ticking again"
     );
     assert!(!arming.broken());
 }
 
 #[test]
+fn the_break_follows_the_configured_length_and_none_never_breaks() {
+    let mut short = Arming::new(Rose::new(16, Some(200)));
+    short.follow((0.0, -201.0), ALL);
+    assert!(short.broken(), "a 200 pt break");
+    short.follow((0.0, -187.0), ALL);
+    assert_eq!(short.armed(), Some(S::Top), "mends 12 pt inside it");
+
+    let mut endless = Arming::new(Rose::new(16, None));
+    assert_eq!(endless.follow((0.0, -5000.0), ALL), Some(S::Top));
+    assert!(!endless.broken(), "no break configured");
+}
+
+#[test]
 fn the_break_counts_from_the_press_point_in_any_direction() {
-    let mut arming = Arming::new(16.0);
-    arming.follow((190.0, 190.0), ALL);
-    assert!(arming.broken(), "269 pt out on the diagonal");
-    arming.follow((170.0, 170.0), ALL);
-    assert_eq!(arming.armed(), Some(S::BottomRight), "240 pt: mended");
+    let mut arming = stock();
+    arming.follow((245.0, 245.0), ALL);
+    assert!(arming.broken(), "346 pt out on the diagonal");
+    arming.follow((230.0, 230.0), ALL);
+    assert_eq!(arming.armed(), Some(S::BottomRight), "325 pt: mended");
 }
 
 #[test]
 fn swinging_to_another_sector_while_armed_ticks_once_for_the_new_slot() {
-    let mut arming = Arming::new(16.0);
+    let mut arming = stock();
     assert_eq!(arming.follow((0.0, -40.0), ALL), Some(S::Top));
     assert_eq!(arming.follow((40.0, 0.0), ALL), Some(S::Right));
     assert_eq!(arming.follow((200.0, 2.0), ALL), None, "same slot, far out");
@@ -104,7 +122,7 @@ fn swinging_to_another_sector_while_armed_ticks_once_for_the_new_slot() {
 
 #[test]
 fn an_empty_sector_arms_nothing() {
-    let mut arming = Arming::new(16.0);
+    let mut arming = stock();
     let no_top = |slot: ActionRingSlot| slot != S::Top;
     assert_eq!(arming.follow((0.0, -200.0), no_top), None);
     assert_eq!(arming.armed(), None);
@@ -115,7 +133,7 @@ fn an_empty_sector_arms_nothing() {
 
 #[test]
 fn a_click_lands_on_a_wedge_between_the_hub_and_the_rim() {
-    let rose = Rose::new(16);
+    let rose = Rose::new(16, Some(340));
     assert_eq!(rose.slot_at((0.0, -47.0), ALL), Some(S::Top));
     assert_eq!(rose.slot_at((0.0, -10.0), ALL), None, "the hub cancels");
     assert!(rose.in_hub((0.0, -10.0)) && !rose.in_hub((0.0, -16.0)));
@@ -126,7 +144,7 @@ fn a_click_lands_on_a_wedge_between_the_hub_and_the_rim() {
 
 #[test]
 fn every_glyph_sits_in_its_own_sector() {
-    let rose = Rose::new(16);
+    let rose = Rose::new(16, Some(340));
     for slot in ActionRingSlot::ALL {
         let (x, y) = Rose::slot_centre(slot);
         assert_eq!(sector(x, y), slot);

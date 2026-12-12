@@ -5,8 +5,9 @@
 //! the line's direction picks the slot. Distance only decides whether a slot
 //! is armed at all: a slot arms once the pointer is `lean` points out, and an
 //! armed slot lets go only under [`disarm_distance`], so the choice does not
-//! flicker at the threshold. The line breaks, and nothing is armed, in the
-//! hub and past [`BREAK_AT`]. A held press always ends the ring: letting go
+//! flicker at the threshold. Nothing is armed in the hub, and the line
+//! breaks, arming nothing, past the rose's `break_at` (the config's, 340 pt by
+//! default, or never). A held press always ends the ring: letting go
 //! runs the armed slot, or closes the ring when nothing is armed.
 //!
 //! Every length here is in points, every offset is measured from the press
@@ -55,12 +56,9 @@ const SHADOW_MARGIN: f32 = 18.0;
 /// default 16), so coming back inside the hub's drawn ring is what lets go.
 const LET_GO_INSIDE: f32 = 3.0;
 
-/// Past this distance from the press point the line breaks: nothing is
-/// armed, and letting go closes the ring. A first guess, to be felt.
-pub(crate) const BREAK_AT: f32 = 260.0;
-/// A broken line mends, and arms again, only back under this distance, so it
-/// does not flicker at the break.
-const MEND_UNDER: f32 = BREAK_AT - 12.0;
+/// A broken line mends, and arms again, only this far back inside its break
+/// distance, so it does not flicker at the break.
+const MEND_INSIDE: f32 = 12.0;
 
 /// A point or offset in points, screen Y down.
 pub(crate) type Pt = (f32, f32);
@@ -124,22 +122,22 @@ pub(crate) fn sector(dx: f32, dy: f32) -> ActionRingSlot {
 }
 
 /// Which slot the line arms, as the pointer moves: the sector rule with an
-/// arm distance and a shorter let-go distance, and a break past
-/// [`BREAK_AT`]. Sans-I/O; the overlay feeds it the pointer's offset from the
+/// arm distance and a shorter let-go distance, and a break past the rose's
+/// `break_at`. Sans-I/O; the overlay feeds it the pointer's offset from the
 /// press point and plays the tick it reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arming {
-    lean: f32,
+    rose: Rose,
     armed: Option<ActionRingSlot>,
-    /// The line went past [`BREAK_AT`] and has not come back under
-    /// [`MEND_UNDER`].
+    /// The line went past the break and has not come back [`MEND_INSIDE`]
+    /// of it.
     broken: bool,
 }
 
 impl Arming {
-    pub(crate) const fn new(lean: f32) -> Self {
+    pub(crate) const fn new(rose: Rose) -> Self {
         Self {
-            lean,
+            rose,
             armed: None,
             broken: false,
         }
@@ -166,15 +164,17 @@ impl Arming {
         populated: impl Fn(ActionRingSlot) -> bool,
     ) -> Option<ActionRingSlot> {
         let distance = offset.0.hypot(offset.1);
-        self.broken = if self.broken {
-            distance >= MEND_UNDER
-        } else {
-            distance > BREAK_AT
-        };
+        self.broken = self.rose.break_at.is_some_and(|at| {
+            if self.broken {
+                distance >= at - MEND_INSIDE
+            } else {
+                distance > at
+            }
+        });
         let reach = if self.armed.is_some() {
-            disarm_distance(self.lean)
+            disarm_distance(self.rose.lean)
         } else {
-            self.lean
+            self.rose.lean
         };
         let next = (!self.broken && distance >= reach)
             .then(|| sector(offset.0, offset.1))
@@ -186,16 +186,21 @@ impl Arming {
 }
 
 /// The geometry of one rose: its hub, which is the arm distance, so the
-/// line leaving the hub is the slot arming.
+/// line leaving the hub is the slot arming, and how long the line may grow
+/// before it breaks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rose {
     pub(crate) lean: f32,
+    /// Past this distance from the press point the line breaks: nothing is
+    /// armed, and letting go closes the ring. `None`, it never breaks.
+    pub(crate) break_at: Option<f32>,
 }
 
 impl Rose {
-    pub(crate) fn new(lean: u8) -> Self {
+    pub(crate) fn new(lean: u8, break_at: Option<u16>) -> Self {
         Self {
             lean: f32::from(lean),
+            break_at: break_at.map(f32::from),
         }
     }
 

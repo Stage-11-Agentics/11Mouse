@@ -361,7 +361,10 @@ mod tests {
         spec.layout
             .set_icon(ActionRingSlot::Top, Some(ActionRingIcon::Keyboard));
         spec.language = Some("fr".to_string());
-        spec.look = ActionRingLook::Rose { lean: 20 };
+        spec.look = ActionRingLook::Rose {
+            lean: 20,
+            break_at: Some(400),
+        };
         let invocation = manager.begin(spec);
         assert_eq!(
             invocation.slots[&ActionRingSlot::Top],
@@ -374,7 +377,10 @@ mod tests {
         assert_eq!(invocation.language.as_deref(), Some("fr"));
         assert_eq!(
             invocation.look,
-            ActionRingLook::Rose { lean: 20 },
+            ActionRingLook::Rose {
+                lean: 20,
+                break_at: Some(400),
+            },
             "the overlay draws the ring the config asked for"
         );
     }
