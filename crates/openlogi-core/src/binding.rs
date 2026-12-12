@@ -26,8 +26,9 @@ mod tests;
 
 pub use action::{Action, WorkflowStep};
 pub use action_ring::{
-    ActionRingConfig, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot,
-    RingAction, RingActionError,
+    ActionRingConfig, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingLook,
+    ActionRingSlot, ActionRingStyle, DEFAULT_ROSE_LEAN, ROSE_LEAN_RANGE, RingAction,
+    RingActionError,
 };
 pub use application_target::{ApplicationTarget, ApplicationTargetError};
 pub use button::ButtonId;

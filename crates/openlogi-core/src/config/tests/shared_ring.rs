@@ -1,7 +1,10 @@
 //! The shared Actions Ring: one top-level ring that every device opens.
 
 use super::*;
-use crate::binding::{Action, ActionRingConfig, ActionRingLayout, ActionRingSlot, RingAction};
+use crate::binding::{
+    Action, ActionRingConfig, ActionRingLayout, ActionRingLook, ActionRingSlot, ActionRingStyle,
+    DEFAULT_ROSE_LEAN, ROSE_LEAN_RANGE, RingAction,
+};
 
 fn shared() -> Config {
     Config {
@@ -71,4 +74,69 @@ fn shared_ring_roundtrips_and_is_omitted_when_unset() {
     let restored = write_and_read(&cfg);
     assert_eq!(restored.action_ring, cfg.action_ring);
     assert_eq!(restored.action_ring("trackball"), cfg.action_ring("mouse"));
+}
+
+#[test]
+fn a_ring_without_style_keys_stays_the_keypad() {
+    let cfg: Config = toml::from_str(
+        "schema_version = 7\n[action_ring]\nenabled = true\n[action_ring.default.slots.Top]\naction = \"NewTab\"\n",
+    )
+    .expect("parse");
+    let ring = cfg.action_ring("mouse");
+    assert_eq!(ring.style, ActionRingStyle::Keypad);
+    assert_eq!(ring.look(), ActionRingLook::Keypad);
+    let written: toml::Table = toml::to_string(&cfg)
+        .expect("serialize")
+        .parse()
+        .expect("reparse");
+    let ring = written["action_ring"].as_table().expect("ring table");
+    for key in ["style", "lean"] {
+        assert!(!ring.contains_key(key), "{key} written for a keypad ring");
+    }
+}
+
+#[test]
+fn a_rose_ring_parses_and_roundtrips() {
+    let cfg: Config =
+        toml::from_str("schema_version = 7\n[action_ring]\nstyle = \"rose\"\nlean = 20\n")
+            .expect("parse");
+    assert_eq!(
+        cfg.action_ring("mouse").look(),
+        ActionRingLook::Rose { lean: 20 }
+    );
+    let restored = write_and_read(&cfg);
+    assert_eq!(restored.action_ring, cfg.action_ring);
+
+    let plain: Config =
+        toml::from_str("schema_version = 7\n[action_ring]\nstyle = \"rose\"\n").expect("parse");
+    assert_eq!(
+        plain.action_ring("mouse").look(),
+        ActionRingLook::Rose {
+            lean: DEFAULT_ROSE_LEAN
+        }
+    );
+}
+
+#[test]
+fn a_rose_lean_is_held_to_its_range() {
+    let lean_of = |lean: u8| {
+        let ring = ActionRingConfig {
+            style: ActionRingStyle::Rose,
+            lean,
+            ..ActionRingConfig::default()
+        };
+        match ring.look() {
+            ActionRingLook::Rose { lean } => lean,
+            ActionRingLook::Keypad => panic!("a rose resolved to the keypad"),
+        }
+    };
+    assert_eq!(lean_of(0), *ROSE_LEAN_RANGE.start());
+    assert_eq!(lean_of(16), 16);
+    assert_eq!(lean_of(255), *ROSE_LEAN_RANGE.end());
+}
+
+#[test]
+fn an_unknown_style_is_rejected() {
+    toml::from_str::<Config>("schema_version = 7\n[action_ring]\nstyle = \"pie\"\n")
+        .expect_err("a style the overlay cannot draw");
 }

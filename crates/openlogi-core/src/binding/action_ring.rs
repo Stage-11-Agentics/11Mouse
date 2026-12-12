@@ -286,6 +286,48 @@ impl Default for ActionRingLayout {
     }
 }
 
+/// How the ring is drawn and how a slot is picked (`style` in `config.toml`).
+///
+/// Variant names are part of the TOML schema and, through
+/// [`ActionRingLook`], ride the overlay wire: append-only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionRingStyle {
+    /// A 3×3 keypad sheet centred on the cursor; the cursor travels into a
+    /// slot's cell to pick it.
+    #[default]
+    Keypad,
+    /// One disc of eight wedges around the press point and a line from
+    /// there to the cursor; the line's direction picks the slot, its length
+    /// does not.
+    Rose,
+}
+
+/// Default `lean`: the points the pointer must travel from the press point,
+/// in a slot's direction, before a rose ring arms that slot.
+pub const DEFAULT_ROSE_LEAN: u8 = 16;
+
+/// The range a configured `lean` is held to. Below it a tremor arms a slot;
+/// above it the hub, drawn at the arm distance, would run into the glyphs.
+pub const ROSE_LEAN_RANGE: std::ops::RangeInclusive<u8> = 6..=30;
+
+/// What the overlay draws for one ring session: the style, and for a rose,
+/// its arm distance. Resolved by [`ActionRingConfig::look`], the one
+/// place a configured `lean` is clamped.
+///
+/// Rides the agent-to-overlay wire inside the invocation: append-only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ActionRingLook {
+    /// Today's keypad.
+    #[default]
+    Keypad,
+    /// The rose.
+    Rose {
+        /// Points of travel that arm a slot, within [`ROSE_LEAN_RANGE`].
+        lean: u8,
+    },
+}
+
 /// Per-device Actions Ring settings and application-specific layouts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -296,6 +338,12 @@ pub struct ActionRingConfig {
     /// Whether ring hover and activation transitions play device haptics.
     #[serde(default = "default_true")]
     pub haptics: bool,
+    /// Keypad (the default) or rose.
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    pub style: ActionRingStyle,
+    /// A rose ring's arm distance in points. Ignored by the keypad.
+    #[serde(default = "default_lean", skip_serializing_if = "is_default_lean")]
+    pub lean: u8,
     /// Layout used when the foreground application has no override.
     #[serde(default)]
     pub default: ActionRingLayout,
@@ -309,6 +357,8 @@ impl Default for ActionRingConfig {
         Self {
             enabled: true,
             haptics: true,
+            style: ActionRingStyle::default(),
+            lean: DEFAULT_ROSE_LEAN,
             default: ActionRingLayout::default(),
             per_app: BTreeMap::new(),
         }
@@ -331,10 +381,39 @@ impl ActionRingConfig {
             .cloned()
             .unwrap_or_else(|| self.default.clone())
     }
+
+    /// What the overlay should draw, with `lean` held to [`ROSE_LEAN_RANGE`].
+    #[must_use]
+    pub fn look(&self) -> ActionRingLook {
+        match self.style {
+            ActionRingStyle::Keypad => ActionRingLook::Keypad,
+            ActionRingStyle::Rose => ActionRingLook::Rose {
+                lean: self
+                    .lean
+                    .clamp(*ROSE_LEAN_RANGE.start(), *ROSE_LEAN_RANGE.end()),
+            },
+        }
+    }
 }
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_lean() -> u8 {
+    DEFAULT_ROSE_LEAN
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_default_lean(lean: &u8) -> bool {
+    *lean == DEFAULT_ROSE_LEAN
+}
+
+fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[cfg(test)]
