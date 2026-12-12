@@ -5,9 +5,9 @@
 //! the line's direction picks the slot. Distance only decides whether a slot
 //! is armed at all: a slot arms once the pointer is `lean` points out, and an
 //! armed slot lets go only under [`disarm_distance`], so the choice does not
-//! flicker at the threshold. A hold that left the hub and comes up with
-//! nothing armed (back in the hub, or over an empty sector) dismisses the
-//! ring; a tap that never left the hub leaves it open for a click.
+//! flicker at the threshold. The line breaks, and nothing is armed, in the
+//! hub and past [`BREAK_AT`]. A held press always ends the ring: letting go
+//! runs the armed slot, or closes the ring when nothing is armed.
 //!
 //! Every length here is in points, every offset is measured from the press
 //! point or the rose's centre with screen Y pointing down, and the rose is
@@ -54,6 +54,13 @@ const SHADOW_MARGIN: f32 = 18.0;
 /// An armed slot lets go this far inside the arm distance (13 pt at the
 /// default 16), so coming back inside the hub's drawn ring is what lets go.
 const LET_GO_INSIDE: f32 = 3.0;
+
+/// Past this distance from the press point the line breaks: nothing is
+/// armed, and letting go closes the ring. A first guess, to be felt.
+pub(crate) const BREAK_AT: f32 = 260.0;
+/// A broken line mends, and arms again, only back under this distance, so it
+/// does not flicker at the break.
+const MEND_UNDER: f32 = BREAK_AT - 12.0;
 
 /// A point or offset in points, screen Y down.
 pub(crate) type Pt = (f32, f32);
@@ -117,28 +124,16 @@ pub(crate) fn sector(dx: f32, dy: f32) -> ActionRingSlot {
 }
 
 /// Which slot the line arms, as the pointer moves: the sector rule with an
-/// arm distance and a shorter let-go distance. Sans-I/O; the overlay feeds it
-/// the pointer's offset from the press point and plays the tick it reports.
+/// arm distance and a shorter let-go distance, and a break past
+/// [`BREAK_AT`]. Sans-I/O; the overlay feeds it the pointer's offset from the
+/// press point and plays the tick it reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arming {
     lean: f32,
     armed: Option<ActionRingSlot>,
-    /// The pointer has reached the arm distance at least once this hold.
-    left_hub: bool,
-    /// The pointer is short of the arm distance now.
-    in_hub: bool,
-}
-
-/// What the trigger coming up does, as the pointer stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Release {
-    /// Run the armed slot.
-    Select(ActionRingSlot),
-    /// Close the ring and run nothing: the hold left the hub and came up with
-    /// nothing armed.
-    Dismiss,
-    /// A tap that never left the hub: stay open for a click.
-    OpenForClick,
+    /// The line went past [`BREAK_AT`] and has not come back under
+    /// [`MEND_UNDER`].
+    broken: bool,
 }
 
 impl Arming {
@@ -146,39 +141,19 @@ impl Arming {
         Self {
             lean,
             armed: None,
-            left_hub: false,
-            in_hub: true,
+            broken: false,
         }
     }
 
-    /// The slot armed now.
+    /// The slot armed now. Letting go runs it; with none, letting go closes
+    /// the ring.
     pub(crate) const fn armed(self) -> Option<ActionRingSlot> {
         self.armed
     }
 
-    /// The pointer has left the hub this hold, so coming up with nothing
-    /// armed dismisses; the hub shows it.
-    pub(crate) const fn left_hub(self) -> bool {
-        self.left_hub
-    }
-
-    /// The hold left the hub and nothing is armed: coming up now dismisses.
-    pub(crate) const fn dismisses(self) -> bool {
-        self.left_hub && self.armed.is_none()
-    }
-
-    /// Back inside the hub after leaving it, with nothing armed.
-    pub(crate) const fn back_in_hub(self) -> bool {
-        self.dismisses() && self.in_hub
-    }
-
-    /// What the trigger coming up now does.
-    pub(crate) const fn release(self) -> Release {
-        match self.armed {
-            Some(slot) => Release::Select(slot),
-            None if self.left_hub => Release::Dismiss,
-            None => Release::OpenForClick,
-        }
+    /// The line is too long and has broken.
+    pub(crate) const fn broken(self) -> bool {
+        self.broken
     }
 
     /// Follow the pointer to `offset` from the press point. A sector whose
@@ -190,15 +165,18 @@ impl Arming {
         offset: Pt,
         populated: impl Fn(ActionRingSlot) -> bool,
     ) -> Option<ActionRingSlot> {
+        let distance = offset.0.hypot(offset.1);
+        self.broken = if self.broken {
+            distance >= MEND_UNDER
+        } else {
+            distance > BREAK_AT
+        };
         let reach = if self.armed.is_some() {
             disarm_distance(self.lean)
         } else {
             self.lean
         };
-        let distance = offset.0.hypot(offset.1);
-        self.in_hub = distance < self.lean;
-        self.left_hub |= !self.in_hub;
-        let next = (distance >= reach)
+        let next = (!self.broken && distance >= reach)
             .then(|| sector(offset.0, offset.1))
             .filter(|slot| populated(*slot));
         let fresh = next.filter(|slot| self.armed != Some(*slot));
@@ -268,6 +246,11 @@ impl Rose {
             extent.width + 2.0 * SHADOW_MARGIN,
             extent.height + 2.0 * SHADOW_MARGIN,
         )
+    }
+
+    /// Whether `point` (from the rose's centre) is in the hub.
+    pub(crate) fn in_hub(self, point: Pt) -> bool {
+        point.0.hypot(point.1) < self.hub()
     }
 
     /// The slot a click at `point` (from the rose's centre) lands on, if any

@@ -28,7 +28,6 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::ipc::OverlayCommand;
-use crate::rose::Release;
 use crate::session::{ClickAwaySession, ShowingRing};
 
 mod rose;
@@ -368,8 +367,13 @@ impl RingView {
     /// The press that opened this ring came back up. When `selects`, activate
     /// the slot under the pointer and close, exactly as a click on it would.
     /// Otherwise, or released over the centre, a gap or an empty cell, the
-    /// ring drops its held state and stays open for a click. A rose whose
-    /// hold left the hub and came up with nothing armed is dismissed instead.
+    /// ring drops its held state and stays open for a click.
+    ///
+    /// A rose is different: a held press always ends it. Letting go runs the
+    /// armed slot, or closes the ring with nothing armed (a tap, the hub, an
+    /// empty wedge, a broken line), and a hold OpenLogi cut short closes it
+    /// too. Only a rose that never showed a hold (one a gesture opened, whose
+    /// release follows at once without selecting) stays open for a click.
     ///
     /// Returns true when a rose stays open for a click: its display-wide
     /// window lets every click through, so the caller moves the view into a
@@ -381,15 +385,16 @@ impl RingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let was_held = self.held;
         self.trigger_down = false;
         self.held = false;
         self.armed = None;
         self.hold_timer.take();
         cx.notify();
         let target = if self.rose.is_some() {
-            match self.rose_release() {
-                Some(Release::Select(slot)) if selects => Some(slot),
-                Some(Release::Dismiss) if selects => {
+            match self.rose_release_target() {
+                Some(slot) if selects => Some(slot),
+                _ if selects || was_held => {
                     self.cancel();
                     window.remove_window();
                     return false;

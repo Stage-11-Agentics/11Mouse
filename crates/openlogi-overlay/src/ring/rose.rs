@@ -7,7 +7,8 @@
 //! the press was on, and translated to the window only when painted, because
 //! the window changes: it covers the whole display while the trigger is held,
 //! so the line can reach the pointer anywhere, and the view moves into a
-//! window of the rose's own size once the ring is left open for a click.
+//! window of the rose's own size when a ring with no hold to release (one a
+//! gesture opened) is left open for a click.
 
 // Inner, so it can be scoped to Windows; see the same note in `crate::rose`.
 #![cfg_attr(
@@ -23,7 +24,7 @@ use std::time::Duration;
 use gpui::{
     Bounds, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement,
     PathBuilder, Pixels, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Task,
-    Window, canvas, div, fill, img, point, prelude::FluentBuilder as _, px, size, svg,
+    Window, canvas, div, img, point, prelude::FluentBuilder as _, px, svg,
 };
 use openlogi_core::binding::ActionRingSlot;
 use openlogi_ui::ring_keypad::{COMPASS_W, compass};
@@ -31,7 +32,7 @@ use openlogi_ui::ring_keypad::{COMPASS_W, compass};
 use super::{HELD_RULE, MONO, READOUT_TEXT, RingView, accent, custom_icon_path};
 use crate::ipc::OverlayCommand;
 use crate::rose::{
-    Arming, CUSTOM_GLYPH, DISC, Pt, READOUT_H, READOUT_TOP, READOUT_W, Release, Rose, WEDGE_GLYPH,
+    Arming, CUSTOM_GLYPH, DISC, Pt, READOUT_H, READOUT_TOP, READOUT_W, Rose, WEDGE_GLYPH,
 };
 
 /// How often the pointer is read while the line follows it. Faster than any
@@ -39,11 +40,11 @@ use crate::rose::{
 const POLL: Duration = Duration::from_millis(4);
 /// The line from the press point to the pointer.
 const LINE: f32 = 1.5;
-/// The square that marks the press point.
-const ORIGIN: f32 = 5.0;
-/// The × the hub shows once a hold has left it: its edge, never wider than
-/// the hub's radius, and its stroke.
-const CROSS: f32 = 12.0;
+/// A broken line's dashes: on, then off.
+const DASH: [f32; 2] = [6.0, 5.0];
+/// The × the hub always carries, the way out: its edge (never wider than the
+/// hub's radius) and its stroke.
+const CROSS: f32 = 8.0;
 const CROSS_STROKE: f32 = 1.5;
 /// A hovered wedge, once the rose is open for a click: a wash of the ink
 /// over its fill, edged in the bracket ink.
@@ -80,6 +81,8 @@ pub(super) struct RoseState {
     arming: Arming,
     /// The slot under the pointer once the ring is open for a click.
     hovered: Option<ActionRingSlot>,
+    /// The pointer is over the hub once the ring is open for a click.
+    over_hub: bool,
     poll: Option<Task<()>>,
 }
 
@@ -90,6 +93,7 @@ impl RoseState {
             pointer: frame.press,
             arming: Arming::new(frame.rose.lean),
             hovered: None,
+            over_hub: false,
             poll: None,
             frame,
         }
@@ -98,6 +102,14 @@ impl RoseState {
     /// A display-local point, made relative to the rose's centre.
     fn relative_to_centre(&self, at: Pt) -> Pt {
         (at.0 - self.centre.0, at.1 - self.centre.1)
+    }
+
+    /// A window-local position, relative to the rose's centre.
+    fn rose_point(&self, position: gpui::Point<Pixels>) -> Pt {
+        self.relative_to_centre((
+            position.x.as_f32() + self.frame.window_at.0,
+            position.y.as_f32() + self.frame.window_at.1,
+        ))
     }
 
     /// A display-local point in window pixels.
@@ -141,15 +153,20 @@ impl RingView {
     }
 
     /// Preview builds only: leave the rose open for a click, with `slot`
-    /// under the pointer.
+    /// under the pointer, or the hub when `over_hub`.
     #[cfg(feature = "ring-preview")]
-    pub(crate) fn preview_rose_click(mut self, hovered: Option<ActionRingSlot>) -> Self {
+    pub(crate) fn preview_rose_click(
+        mut self,
+        hovered: Option<ActionRingSlot>,
+        over_hub: bool,
+    ) -> Self {
         self.trigger_down = false;
         self.held = false;
         if let Some(rose) = self.rose.as_mut() {
             rose.frame.tracing = false;
             rose.arming = Arming::new(rose.frame.rose.lean);
             rose.hovered = hovered.filter(|slot| self.invocation.slots.contains_key(slot));
+            rose.over_hub = over_hub;
         }
         self
     }
@@ -222,8 +239,9 @@ impl RingView {
         ))
     }
 
-    /// What the trigger coming up does, from the live pointer.
-    pub(super) fn rose_release(&mut self) -> Option<Release> {
+    /// The slot the rose's line arms right now, from the live pointer. Letting
+    /// go runs it; with none, letting go closes the ring.
+    pub(super) fn rose_release_target(&mut self) -> Option<ActionRingSlot> {
         let pointer = self.rose_pointer();
         let slots = &self.invocation.slots;
         let rose = self.rose.as_mut()?;
@@ -235,19 +253,21 @@ impl RingView {
             );
             rose.arming.follow(offset, |slot| slots.contains_key(&slot));
         }
-        Some(rose.arming.release())
+        rose.arming.armed()
     }
 
-    /// The trigger came up without selecting: stop following the pointer and
-    /// drop the line and the arming. Returns whether the rose was tracing in
-    /// a display-wide window, which lets every click through, so it needs a
-    /// click window of its own ([`Self::moved_to_click_window`]).
+    /// A ring with no hold to release (opened by a gesture) stays open for a
+    /// click: stop following the pointer and drop the line and the arming.
+    /// Returns whether the rose was tracing in a display-wide window, which
+    /// lets every click through, so it needs a click window of its own
+    /// ([`Self::moved_to_click_window`]).
     pub(super) fn rose_open_for_click(&mut self) -> bool {
         let Some(rose) = self.rose.as_mut() else {
             return false;
         };
         rose.poll = None;
         rose.hovered = None;
+        rose.over_hub = false;
         rose.arming = Arming::new(rose.frame.rose.lean);
         std::mem::replace(&mut rose.frame.tracing, false)
     }
@@ -271,15 +291,16 @@ impl RingView {
     /// The slot under a window-local position, once open for a click.
     fn rose_slot_at(&self, position: gpui::Point<Pixels>) -> Option<ActionRingSlot> {
         let rose = self.rose.as_ref()?;
-        let at = (
-            position.x.as_f32() + rose.frame.window_at.0,
-            position.y.as_f32() + rose.frame.window_at.1,
-        );
-        rose.frame
-            .rose
-            .slot_at(rose.relative_to_centre(at), |slot| {
-                self.invocation.slots.contains_key(&slot)
-            })
+        rose.frame.rose.slot_at(rose.rose_point(position), |slot| {
+            self.invocation.slots.contains_key(&slot)
+        })
+    }
+
+    /// Whether a window-local position is over the hub, once open for a click.
+    fn rose_hub_at(&self, position: gpui::Point<Pixels>) -> bool {
+        self.rose
+            .as_ref()
+            .is_some_and(|rose| rose.frame.rose.in_hub(rose.rose_point(position)))
     }
 
     pub(super) fn render_rose(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -289,13 +310,18 @@ impl RingView {
         // Held over a slot, it draws pressed, as a held cell does today.
         let pressed = armed.filter(|_| self.held);
         let hovered = if tracing { None } else { rose.hovered };
-        let hub = Hub {
-            cross: tracing && rose.arming.left_hub(),
-            pressed: tracing && self.held && rose.arming.back_in_hub(),
+        // Letting go with nothing armed closes the ring; so does a click on
+        // the hub. Either way the hub inverts (a hold once it shows, as a
+        // wedge does) and the readout says so.
+        let dismiss = if tracing {
+            armed.is_none()
+        } else {
+            rose.over_hub
         };
+        let hub_pressed = dismiss && (self.held || !tracing);
         let readout = match armed.or(hovered) {
             Some(slot) => Named::Slot(slot),
-            None if tracing && rose.arming.dismisses() => Named::Dismiss,
+            None if dismiss => Named::Dismiss,
             None => Named::Nothing,
         };
         let session_id = self.invocation.session_id;
@@ -308,7 +334,7 @@ impl RingView {
                     pressed,
                     armed,
                     hovered,
-                    hub,
+                    hub_pressed,
                 },
             )
             .child(self.rose_readout(readout));
@@ -319,7 +345,7 @@ impl RingView {
                 // Leaving the window sends no move, so let go of the hover here.
                 if let Some(rose) = this.rose.as_mut()
                     && !*inside
-                    && rose.hovered.take().is_some()
+                    && (rose.hovered.take().is_some() | std::mem::take(&mut rose.over_hub))
                 {
                     cx.notify();
                 }
@@ -330,15 +356,19 @@ impl RingView {
                         return;
                     }
                     let slot = this.rose_slot_at(event.position);
+                    let over_hub = this.rose_hub_at(event.position);
                     if let Some(rose) = this.rose.as_mut()
-                        && rose.hovered != slot
+                        && (rose.hovered != slot || rose.over_hub != over_hub)
                     {
-                        rose.hovered = slot;
-                        if let Some(slot) = slot {
+                        if rose.hovered != slot
+                            && let Some(slot) = slot
+                        {
                             let _ = this
                                 .commands
                                 .send(OverlayCommand::Hover { session_id, slot });
                         }
+                        rose.hovered = slot;
+                        rose.over_hub = over_hub;
                         cx.notify();
                     }
                 }),
@@ -357,15 +387,15 @@ impl RingView {
     }
 
     /// One disc cut into eight wedges, the line over their fills and under
-    /// their glyphs. The hub's ring turns orange with the line once a slot
-    /// is armed; once the hold has left the hub, the hub shows a ×, and it
-    /// inverts when the pointer is back in it with nothing armed.
+    /// their glyphs. The hub carries a ×, the way out; its ring turns orange
+    /// with the line once a slot is armed, and it inverts when letting go (or
+    /// a click) would close the ring.
     fn paint_wedges(&self, root: Stateful<Div>, marks: Marks) -> Stateful<Div> {
         let Marks {
             pressed,
             armed,
             hovered,
-            hub: hub_marks,
+            hub_pressed,
         } = marks;
         let Some(rose) = self.rose.as_ref() else {
             return root;
@@ -388,11 +418,12 @@ impl RingView {
         let chip = palette.chip;
         let inverted = palette.inv_bg;
         let edge = palette.edge;
-        let hub_ring = if armed.is_some() { accent() } else { edge };
-        let (hub_fill, cross_ink) = if hub_marks.pressed {
-            (inverted, palette.inv_fg)
+        let (hub_fill, hub_ring, cross_ink) = if hub_pressed {
+            (inverted, inverted, palette.inv_fg)
+        } else if armed.is_some() {
+            (surface, accent(), palette.text_dim)
         } else {
-            (surface, palette.text)
+            (surface, edge, palette.text_dim)
         };
         let wash = palette.inv_bg.opacity(WASH);
         let bracket = palette.bracket_ink;
@@ -435,9 +466,7 @@ impl RingView {
                     window.paint_path(path, hub_ring);
                 }
                 paint_trace(trace, bounds, window);
-                if hub_marks.cross
-                    && let Some(path) = cross(centre, CROSS.min(hub))
-                {
+                if let Some(path) = cross(centre, CROSS.min(hub)) {
                     window.paint_path(path, cross_ink);
                 }
             },
@@ -452,20 +481,25 @@ impl RingView {
         root.child(disc).child(fills).children(glyphs)
     }
 
-    /// The line and the press square while the trigger is down: ink until a
-    /// slot arms, orange once one has.
+    /// The line while the trigger is down: ink until a slot arms, orange once
+    /// one has, and dashed in the quieter ink, never orange, once it is too
+    /// long and has broken.
     fn trace(&self, armed: Option<ActionRingSlot>) -> Option<Trace> {
         let rose = self.rose.as_ref()?;
+        let broken = rose.arming.broken();
         rose.frame.tracing.then(|| Trace {
             from: rose.local(rose.frame.press),
             to: rose.local(rose.pointer),
             // The line is ink: white on the dark sheet, ink on the light one,
             // which are exactly the inverted cell's colours.
-            colour: if armed.is_some() {
+            colour: if broken {
+                self.palette.text_2
+            } else if armed.is_some() {
                 accent()
             } else {
                 self.palette.inv_bg
             },
+            dashed: broken,
         })
     }
 
@@ -600,31 +634,25 @@ enum Named {
     Nothing,
 }
 
-/// How the hub draws: with a × once the hold has left it, and inverted
-/// when the pointer is back in it with nothing armed.
-#[derive(Clone, Copy)]
-struct Hub {
-    cross: bool,
-    pressed: bool,
-}
-
 /// What the wedges and the hub mark: the slot held over (drawn pressed),
-/// the one armed, the one hovered once open for a click, and the hub.
+/// the one armed, the one hovered once open for a click, and whether the hub
+/// draws pressed because letting go (or a click) would close the ring.
 #[derive(Clone, Copy)]
 struct Marks {
     pressed: Option<ActionRingSlot>,
     armed: Option<ActionRingSlot>,
     hovered: Option<ActionRingSlot>,
-    hub: Hub,
+    hub_pressed: bool,
 }
 
-/// The line from the press point to the pointer and the square on the press
-/// point, in window coordinates.
+/// The line from the press point to the pointer, in window coordinates.
+/// The press point carries no mark of its own: the hub's × is the middle.
 #[derive(Clone, Copy)]
 struct Trace {
     from: gpui::Point<Pixels>,
     to: gpui::Point<Pixels>,
     colour: Hsla,
+    dashed: bool,
 }
 
 fn paint_trace(trace: Option<Trace>, bounds: Bounds<Pixels>, window: &mut Window) {
@@ -633,21 +661,18 @@ fn paint_trace(trace: Option<Trace>, bounds: Bounds<Pixels>, window: &mut Window
     };
     let from = bounds.origin + trace.from;
     let to = bounds.origin + trace.to;
-    if from != to {
-        let mut line = PathBuilder::stroke(px(LINE));
-        line.move_to(from);
-        line.line_to(to);
-        if let Ok(path) = line.build() {
-            window.paint_path(path, trace.colour);
-        }
+    if from == to {
+        return;
     }
-    window.paint_quad(fill(
-        Bounds::new(
-            point(from.x - px(ORIGIN / 2.0), from.y - px(ORIGIN / 2.0)),
-            size(px(ORIGIN), px(ORIGIN)),
-        ),
-        trace.colour,
-    ));
+    let mut line = PathBuilder::stroke(px(LINE));
+    if trace.dashed {
+        line = line.dash_array(&DASH.map(px));
+    }
+    line.move_to(from);
+    line.line_to(to);
+    if let Ok(path) = line.build() {
+        window.paint_path(path, trace.colour);
+    }
 }
 
 /// A point `radius` out from `centre` at `angle` radians (screen Y down).

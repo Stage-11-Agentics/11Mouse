@@ -109,6 +109,9 @@ fn main() -> Result<()> {
                     let origin = placement.global_origin();
                     let rose = placement.rose_frame();
                     let click = placement.for_click();
+                    if closes_unseen(&invocation, rose.is_some(), &commands) {
+                        return None;
+                    }
                     match cx.open_window(placement.window_options(), |_, cx| {
                         cx.new(|cx| {
                             RingView::new(invocation, commands, &live_session)
@@ -236,6 +239,23 @@ fn close_when_expired(
         }
     })
     .detach();
+}
+
+/// A rose's held press always ends it, and a tap arms nothing, so a rose
+/// whose tap finished before its window opened closes unseen: report it
+/// cancelled and open nothing.
+fn closes_unseen(
+    invocation: &openlogi_ipc::ActionRingInvocation,
+    rose: bool,
+    commands: &tokio::sync::mpsc::UnboundedSender<OverlayCommand>,
+) -> bool {
+    let closes = rose && invocation.trigger_released && invocation.release_selects;
+    if closes {
+        let _ = commands.send(OverlayCommand::Cancel {
+            session_id: invocation.session_id,
+        });
+    }
+    closes
 }
 
 /// Hand the showing ring's trigger release to its view. A rose left open for

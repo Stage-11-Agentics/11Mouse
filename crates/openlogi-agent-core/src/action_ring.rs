@@ -19,6 +19,7 @@ use openlogi_ipc::{
     RingObservation,
 };
 use tokio::sync::watch;
+use tracing::info;
 
 /// Slack between the window closing and the session expiring.
 ///
@@ -102,6 +103,7 @@ impl State {
             .is_some_and(|session| session.opened_at.elapsed() > SESSION_LIFETIME)
         {
             self.active = None;
+            info!("Actions Ring ended: expired with no choice");
         }
     }
 
@@ -195,6 +197,7 @@ impl ActionRingManager {
         let dismissed = matches!(&state.active, Some(session) if !session.actions.is_empty());
         if dismissed {
             state.active = None;
+            info!("Actions Ring ended: closed by another trigger press");
         }
         self.publish(&state);
         dismissed
@@ -215,6 +218,7 @@ impl ActionRingManager {
         {
             session.invocation.trigger_released = true;
             session.invocation.release_selects = selects;
+            info!(selects, "Actions Ring trigger released");
         }
         self.publish(&state);
     }
@@ -298,6 +302,7 @@ impl ActionRingManager {
         let Some(action) = session.actions.remove(&slot) else {
             return Err(ActionRingCommandError::SlotEmpty);
         };
+        info!(?slot, "Actions Ring ended: ran a slot");
         Ok(ActionRingActivation {
             device_key: session.device_key,
             action,
@@ -314,6 +319,7 @@ impl ActionRingManager {
             .is_some_and(|session| session.invocation.session_id == session_id)
         {
             state.active = None;
+            info!("Actions Ring ended: closed without running anything");
         }
         self.publish(&state);
     }

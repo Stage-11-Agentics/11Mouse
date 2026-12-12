@@ -59,36 +59,38 @@ fn a_slot_arms_at_the_lean_and_lets_go_only_back_inside_the_hub() {
 }
 
 #[test]
-fn a_tap_that_never_leaves_the_hub_stays_open_for_a_click() {
+fn the_middle_arms_nothing_from_the_start() {
     let mut arming = Arming::new(16.0);
-    assert_eq!(arming.release(), Release::OpenForClick);
+    assert_eq!(arming.armed(), None, "opens with nothing armed");
     arming.follow((10.0, -11.0), ALL);
-    arming.follow((2.0, 1.0), ALL);
-    assert!(!arming.left_hub());
-    assert_eq!(arming.release(), Release::OpenForClick);
+    assert_eq!(arming.armed(), None, "still inside the hub");
 }
 
 #[test]
-fn coming_back_into_the_hub_with_nothing_armed_dismisses() {
+fn past_260_pt_the_line_breaks_and_mends_only_under_248() {
     let mut arming = Arming::new(16.0);
-    arming.follow((0.0, -60.0), ALL);
-    assert_eq!(arming.release(), Release::Select(S::Top));
-    assert!(arming.left_hub() && !arming.dismisses());
-    arming.follow((0.0, -14.0), ALL);
-    assert!(!arming.back_in_hub(), "still armed between 13 and 16 pt");
-    arming.follow((1.0, -2.0), ALL);
-    assert!(arming.back_in_hub());
-    assert_eq!(arming.release(), Release::Dismiss);
+    assert_eq!(arming.follow((0.0, -260.0), ALL), Some(S::Top), "260 holds");
+    arming.follow((0.0, -261.0), ALL);
+    assert!(arming.broken());
+    assert_eq!(arming.armed(), None, "broken: nothing armed");
+    arming.follow((0.0, -250.0), ALL);
+    assert!(arming.broken(), "no flicker at the break");
+    assert_eq!(arming.armed(), None);
+    assert_eq!(
+        arming.follow((0.0, -247.0), ALL),
+        Some(S::Top),
+        "mends under 248 and arms, ticking again"
+    );
+    assert!(!arming.broken());
 }
 
 #[test]
-fn an_empty_sector_dismisses_without_inverting_the_hub() {
+fn the_break_counts_from_the_press_point_in_any_direction() {
     let mut arming = Arming::new(16.0);
-    let no_top = |slot: ActionRingSlot| slot != S::Top;
-    arming.follow((0.0, -200.0), no_top);
-    assert!(arming.dismisses());
-    assert!(!arming.back_in_hub(), "out over the wedge, not in the hub");
-    assert_eq!(arming.release(), Release::Dismiss);
+    arming.follow((190.0, 190.0), ALL);
+    assert!(arming.broken(), "269 pt out on the diagonal");
+    arming.follow((170.0, 170.0), ALL);
+    assert_eq!(arming.armed(), Some(S::BottomRight), "240 pt: mended");
 }
 
 #[test]
@@ -96,7 +98,7 @@ fn swinging_to_another_sector_while_armed_ticks_once_for_the_new_slot() {
     let mut arming = Arming::new(16.0);
     assert_eq!(arming.follow((0.0, -40.0), ALL), Some(S::Top));
     assert_eq!(arming.follow((40.0, 0.0), ALL), Some(S::Right));
-    assert_eq!(arming.follow((300.0, 2.0), ALL), None, "same slot, far out");
+    assert_eq!(arming.follow((200.0, 2.0), ALL), None, "same slot, far out");
     assert_eq!(arming.armed(), Some(S::Right));
 }
 
@@ -116,6 +118,7 @@ fn a_click_lands_on_a_wedge_between_the_hub_and_the_rim() {
     let rose = Rose::new(16);
     assert_eq!(rose.slot_at((0.0, -47.0), ALL), Some(S::Top));
     assert_eq!(rose.slot_at((0.0, -10.0), ALL), None, "the hub cancels");
+    assert!(rose.in_hub((0.0, -10.0)) && !rose.in_hub((0.0, -16.0)));
     assert_eq!(rose.slot_at((0.0, -80.0), ALL), None, "outside the disc");
     assert_eq!(rose.slot_at((30.0, 30.0), ALL), Some(S::BottomRight));
     assert_eq!(rose.slot_at((0.0, -47.0), |slot| slot != S::Top), None);

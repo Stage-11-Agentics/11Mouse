@@ -195,7 +195,10 @@ pub(crate) fn run(which: &str) {
                         view = view.preview_pointer(via, offset);
                     }
                     if click {
-                        view = view.preview_rose_click(slot_named(&hover));
+                        view = view.preview_rose_click(
+                            slot_named(&hover),
+                            hover.eq_ignore_ascii_case("center"),
+                        );
                     }
                 }
                 if held {
