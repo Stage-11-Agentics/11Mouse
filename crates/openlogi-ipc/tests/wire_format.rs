@@ -31,7 +31,7 @@ use std::fmt::Write;
 
 use bincode::Options;
 use openlogi_core::app::ForegroundApp;
-use openlogi_core::binding::{ActionRingIcon, ActionRingSlot};
+use openlogi_core::binding::{ActionRingIcon, ActionRingLook, ActionRingSlot};
 use openlogi_core::config::{Lighting, ScrollResolution};
 use openlogi_core::device::{
     BatteryInfo, BatteryLevel, BatteryStatus, Capabilities, DeviceInventory, DeviceKind,
@@ -257,10 +257,13 @@ fn action_ring_types() {
             language: Some("fr".to_string()),
             trigger_released: true,
             release_selects: true,
+            look: ActionRingLook::Keypad,
         },
-        // The released and selects flags are the two trailing bytes.
-        "2a0100034375740007010266720101",
+        // The released and selects flags, then the look's variant index.
+        "2a010003437574000701026672010100",
     );
+    // A rose: variant 1, then the lean byte.
+    assert_wire(&ActionRingLook::Rose { lean: 16 }, "0110");
     // The literal flag is one byte between label and icon.
     assert_wire(
         &ActionRingPresentation {

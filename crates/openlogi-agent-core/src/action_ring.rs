@@ -10,7 +10,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use openlogi_core::action_ring::DISPLAY_LIFETIME;
-use openlogi_core::binding::{Action, ActionRingIcon, ActionRingLayout, ActionRingSlot};
+use openlogi_core::binding::{
+    Action, ActionRingIcon, ActionRingLayout, ActionRingLook, ActionRingSlot,
+};
 use openlogi_hid::DeviceRoute;
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, ActionRingPresentation, Generation, OBSERVE_HOLD,
@@ -41,6 +43,8 @@ pub struct ActionRingSessionSpec {
     pub layout: ActionRingLayout,
     /// Configured UI locale, or `None` to follow the overlay host's system locale.
     pub language: Option<String>,
+    /// How the overlay draws this ring.
+    pub look: ActionRingLook,
 }
 
 /// What a control bound to Show Actions Ring did, sent from input dispatch to
@@ -161,6 +165,7 @@ impl ActionRingManager {
             language: spec.language,
             trigger_released: false,
             release_selects: false,
+            look: spec.look,
         };
         let mut state = self.state();
         state.active = Some(Session {
@@ -329,6 +334,7 @@ mod tests {
             haptic_route: None,
             layout: ActionRingConfig::default().default,
             language: None,
+            look: ActionRingLook::Keypad,
         }
     }
 
@@ -349,6 +355,7 @@ mod tests {
         spec.layout
             .set_icon(ActionRingSlot::Top, Some(ActionRingIcon::Keyboard));
         spec.language = Some("fr".to_string());
+        spec.look = ActionRingLook::Rose { lean: 20 };
         let invocation = manager.begin(spec);
         assert_eq!(
             invocation.slots[&ActionRingSlot::Top],
@@ -359,6 +366,11 @@ mod tests {
             }
         );
         assert_eq!(invocation.language.as_deref(), Some("fr"));
+        assert_eq!(
+            invocation.look,
+            ActionRingLook::Rose { lean: 20 },
+            "the overlay draws the ring the config asked for"
+        );
     }
 
     #[tokio::test]

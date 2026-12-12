@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use openlogi_core::app::ForegroundApp;
-use openlogi_core::binding::{ActionRingIcon, ActionRingSlot};
+use openlogi_core::binding::{ActionRingIcon, ActionRingLook, ActionRingSlot};
 use openlogi_core::config::Lighting;
 use openlogi_core::device::{DeviceInventory, StandaloneDevice};
 use openlogi_core::hid::{
@@ -401,6 +401,11 @@ pub struct ActionRingInvocation {
     /// selects in one gesture. A press that fired a gesture, or one whose
     /// lifecycle was canceled, comes up without selecting.
     pub release_selects: bool,
+    /// How the overlay draws this ring and picks a slot: the keypad, or the
+    /// rose with its arm distance. Appended for the fork's rose;
+    /// only the agent and the overlay exchange this type, and they ship
+    /// together.
+    pub look: ActionRingLook,
 }
 
 /// The ring the overlay should be showing, stamped with its generation.
