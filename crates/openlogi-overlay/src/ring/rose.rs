@@ -31,7 +31,7 @@ use openlogi_ui::ring_keypad::{COMPASS_W, compass};
 use super::{HELD_RULE, MONO, READOUT_TEXT, RingView, accent, custom_icon_path};
 use crate::ipc::OverlayCommand;
 use crate::rose::{
-    Arming, CUSTOM_GLYPH, DISC, Pt, READOUT_H, READOUT_TOP, READOUT_W, Rose, WEDGE_GLYPH,
+    Arming, CUSTOM_GLYPH, DISC, Pt, READOUT_H, READOUT_TOP, READOUT_W, Release, Rose, WEDGE_GLYPH,
 };
 
 /// How often the pointer is read while the line follows it. Faster than any
@@ -41,6 +41,10 @@ const POLL: Duration = Duration::from_millis(4);
 const LINE: f32 = 1.5;
 /// The square that marks the press point.
 const ORIGIN: f32 = 5.0;
+/// The × the hub shows once a hold has left it: its edge, never wider than
+/// the hub's radius, and its stroke.
+const CROSS: f32 = 12.0;
+const CROSS_STROKE: f32 = 1.5;
 /// A hovered wedge, once the rose is open for a click: a wash of the ink
 /// over its fill, edged in the bracket ink.
 const WASH: f32 = 0.14;
@@ -121,14 +125,17 @@ impl RingView {
         self
     }
 
-    /// Preview builds only: put the pointer `offset` from the press point, so
-    /// the line and the arming can be drawn without a live cursor.
+    /// Preview builds only: put the pointer `offset` from the press point,
+    /// having passed `via` on the way, so the line and the arming can be
+    /// drawn without a live cursor.
     #[cfg(feature = "ring-preview")]
-    pub(crate) fn preview_pointer(mut self, offset: Pt) -> Self {
+    pub(crate) fn preview_pointer(mut self, via: Option<Pt>, offset: Pt) -> Self {
         let slots = self.invocation.slots.clone();
         if let Some(rose) = self.rose.as_mut() {
             rose.pointer = (rose.frame.press.0 + offset.0, rose.frame.press.1 + offset.1);
-            rose.arming.follow(offset, |slot| slots.contains_key(&slot));
+            for step in via.into_iter().chain([offset]) {
+                rose.arming.follow(step, |slot| slots.contains_key(&slot));
+            }
         }
         self
     }
@@ -215,8 +222,8 @@ impl RingView {
         ))
     }
 
-    /// The slot the rose's line arms right now, from the live pointer.
-    pub(super) fn rose_release_target(&mut self) -> Option<ActionRingSlot> {
+    /// What the trigger coming up does, from the live pointer.
+    pub(super) fn rose_release(&mut self) -> Option<Release> {
         let pointer = self.rose_pointer();
         let slots = &self.invocation.slots;
         let rose = self.rose.as_mut()?;
@@ -228,7 +235,7 @@ impl RingView {
             );
             rose.arming.follow(offset, |slot| slots.contains_key(&slot));
         }
-        rose.arming.armed()
+        Some(rose.arming.release())
     }
 
     /// The trigger came up without selecting: stop following the pointer and
@@ -282,17 +289,29 @@ impl RingView {
         // Held over a slot, it draws pressed, as a held cell does today.
         let pressed = armed.filter(|_| self.held);
         let hovered = if tracing { None } else { rose.hovered };
+        let hub = Hub {
+            cross: tracing && rose.arming.left_hub(),
+            pressed: tracing && self.held && rose.arming.back_in_hub(),
+        };
+        let readout = match armed.or(hovered) {
+            Some(slot) => Named::Slot(slot),
+            None if tracing && rose.arming.dismisses() => Named::Dismiss,
+            None => Named::Nothing,
+        };
         let session_id = self.invocation.session_id;
 
         // The readout comes last, so it sits over the line.
         let root = self
             .paint_wedges(
                 div().id("ring-root").relative().size_full(),
-                pressed,
-                armed,
-                hovered,
+                Marks {
+                    pressed,
+                    armed,
+                    hovered,
+                    hub,
+                },
             )
-            .child(self.rose_readout(armed.or(hovered)));
+            .child(self.rose_readout(readout));
 
         let commands = self.commands.clone();
         Some(
@@ -339,14 +358,15 @@ impl RingView {
 
     /// One disc cut into eight wedges, the line over their fills and under
     /// their glyphs. The hub's ring turns orange with the line once a slot
-    /// is armed.
-    fn paint_wedges(
-        &self,
-        root: Stateful<Div>,
-        pressed: Option<ActionRingSlot>,
-        armed: Option<ActionRingSlot>,
-        hovered: Option<ActionRingSlot>,
-    ) -> Stateful<Div> {
+    /// is armed; once the hold has left the hub, the hub shows a ×, and it
+    /// inverts when the pointer is back in it with nothing armed.
+    fn paint_wedges(&self, root: Stateful<Div>, marks: Marks) -> Stateful<Div> {
+        let Marks {
+            pressed,
+            armed,
+            hovered,
+            hub: hub_marks,
+        } = marks;
         let Some(rose) = self.rose.as_ref() else {
             return root;
         };
@@ -369,6 +389,11 @@ impl RingView {
         let inverted = palette.inv_bg;
         let edge = palette.edge;
         let hub_ring = if armed.is_some() { accent() } else { edge };
+        let (hub_fill, cross_ink) = if hub_marks.pressed {
+            (inverted, palette.inv_fg)
+        } else {
+            (surface, palette.text)
+        };
         let wash = palette.inv_bg.opacity(WASH);
         let bracket = palette.bracket_ink;
         let hub = geometry.hub();
@@ -404,12 +429,17 @@ impl RingView {
                     }
                 }
                 if let Some(path) = disc_path(centre, hub) {
-                    window.paint_path(path, surface);
+                    window.paint_path(path, hub_fill);
                 }
                 if let Some(path) = ring_outline(centre, hub) {
                     window.paint_path(path, hub_ring);
                 }
                 paint_trace(trace, bounds, window);
+                if hub_marks.cross
+                    && let Some(path) = cross(centre, CROSS.min(hub))
+                {
+                    window.paint_path(path, cross_ink);
+                }
             },
         )
         .absolute()
@@ -474,25 +504,33 @@ impl RingView {
         )
     }
 
-    /// The readout under the rose: a status square and the named slot on the
-    /// left, its compass code on the right, the held rule along its top. A
-    /// fixed box, so nothing moves when the name changes.
-    fn rose_readout(&self, named: Option<ActionRingSlot>) -> Div {
+    /// The readout under the rose: a status square and the named slot (or
+    /// "Dismiss") on the left, its compass code on the right, the held rule
+    /// along its top. A fixed box, so nothing moves when the name changes.
+    fn rose_readout(&self, named: Named) -> Div {
         let Some(rose) = self.rose.as_ref() else {
             return div();
         };
         let palette = self.palette;
         let held = self.held && rose.frame.tracing;
-        let (lit, label, code) = match named.and_then(|slot| Some((self.slot_label(slot)?, slot))) {
-            Some((label, slot)) => (true, label, compass(slot)),
-            None if held => (true, "Held".to_string(), ""),
-            None => (false, "Actions".to_string(), ""),
+        let slot = match named {
+            Named::Slot(slot) => self.slot_label(slot).map(|label| (label, slot)),
+            Named::Dismiss | Named::Nothing => None,
         };
+        // The square: orange for a slot that will run, ink for a dismiss,
+        // an outline while nothing would happen.
+        let (square_fill, label, code) = match slot {
+            Some((label, slot)) => (Some(accent()), label, compass(slot)),
+            None if named == Named::Dismiss => (Some(palette.text), "Dismiss".to_string(), ""),
+            None if held => (Some(accent()), "Held".to_string(), ""),
+            None => (None, "Actions".to_string(), ""),
+        };
+        let lit = square_fill.is_some();
         let (left, top) = rose.at((-READOUT_W / 2.0, READOUT_TOP));
         let square = div()
             .flex_none()
             .size(px(6.0))
-            .when(lit, |square| square.bg(accent()))
+            .when_some(square_fill, Styled::bg)
             .when(!lit, |square| {
                 square.border_1().border_color(palette.text_dim)
             });
@@ -552,6 +590,32 @@ impl RingView {
                 )
             })
     }
+}
+
+/// What the readout names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Slot(ActionRingSlot),
+    Dismiss,
+    Nothing,
+}
+
+/// How the hub draws: with a × once the hold has left it, and inverted
+/// when the pointer is back in it with nothing armed.
+#[derive(Clone, Copy)]
+struct Hub {
+    cross: bool,
+    pressed: bool,
+}
+
+/// What the wedges and the hub mark: the slot held over (drawn pressed),
+/// the one armed, the one hovered once open for a click, and the hub.
+#[derive(Clone, Copy)]
+struct Marks {
+    pressed: Option<ActionRingSlot>,
+    armed: Option<ActionRingSlot>,
+    hovered: Option<ActionRingSlot>,
+    hub: Hub,
 }
 
 /// The line from the press point to the pointer and the square on the press
@@ -619,6 +683,17 @@ fn wedge(
         path.line_to(polar(centre, hub, angle(step)));
     }
     path.close();
+    path.build().ok()
+}
+
+/// A × of `edge` points, centred on `centre`.
+fn cross(centre: gpui::Point<Pixels>, edge: f32) -> Option<gpui::Path<Pixels>> {
+    let half = px(edge / 2.0);
+    let mut path = PathBuilder::stroke(px(CROSS_STROKE));
+    path.move_to(point(centre.x - half, centre.y - half));
+    path.line_to(point(centre.x + half, centre.y + half));
+    path.move_to(point(centre.x + half, centre.y - half));
+    path.line_to(point(centre.x - half, centre.y + half));
     path.build().ok()
 }
 

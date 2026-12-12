@@ -5,7 +5,9 @@
 //! the line's direction picks the slot. Distance only decides whether a slot
 //! is armed at all: a slot arms once the pointer is `lean` points out, and an
 //! armed slot lets go only under [`disarm_distance`], so the choice does not
-//! flicker at the threshold.
+//! flicker at the threshold. A hold that left the hub and comes up with
+//! nothing armed (back in the hub, or over an empty sector) dismisses the
+//! ring; a tap that never left the hub leaves it open for a click.
 //!
 //! Every length here is in points, every offset is measured from the press
 //! point or the rose's centre with screen Y pointing down, and the rose is
@@ -49,8 +51,9 @@ const EDGE_MARGIN: f32 = 8.0;
 /// Room for the floating shadow between the rose and its click window's edge.
 const SHADOW_MARGIN: f32 = 18.0;
 
-/// An armed slot lets go under this share of the arm distance: 10 of 16 pt.
-const DISARM_SHARE: f32 = 10.0 / 16.0;
+/// An armed slot lets go this far inside the arm distance (13 pt at the
+/// default 16), so coming back inside the hub's drawn ring is what lets go.
+const LET_GO_INSIDE: f32 = 3.0;
 
 /// A point or offset in points, screen Y down.
 pub(crate) type Pt = (f32, f32);
@@ -85,7 +88,7 @@ impl Rect {
 
 /// Under this distance from the press point an armed slot lets go.
 pub(crate) fn disarm_distance(lean: f32) -> f32 {
-    lean * DISARM_SHARE
+    lean - LET_GO_INSIDE
 }
 
 /// The slot whose 45° sector holds the direction `(dx, dy)`. Sectors are
@@ -120,16 +123,62 @@ pub(crate) fn sector(dx: f32, dy: f32) -> ActionRingSlot {
 pub(crate) struct Arming {
     lean: f32,
     armed: Option<ActionRingSlot>,
+    /// The pointer has reached the arm distance at least once this hold.
+    left_hub: bool,
+    /// The pointer is short of the arm distance now.
+    in_hub: bool,
+}
+
+/// What the trigger coming up does, as the pointer stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Release {
+    /// Run the armed slot.
+    Select(ActionRingSlot),
+    /// Close the ring and run nothing: the hold left the hub and came up with
+    /// nothing armed.
+    Dismiss,
+    /// A tap that never left the hub: stay open for a click.
+    OpenForClick,
 }
 
 impl Arming {
     pub(crate) const fn new(lean: f32) -> Self {
-        Self { lean, armed: None }
+        Self {
+            lean,
+            armed: None,
+            left_hub: false,
+            in_hub: true,
+        }
     }
 
     /// The slot armed now.
     pub(crate) const fn armed(self) -> Option<ActionRingSlot> {
         self.armed
+    }
+
+    /// The pointer has left the hub this hold, so coming up with nothing
+    /// armed dismisses; the hub shows it.
+    pub(crate) const fn left_hub(self) -> bool {
+        self.left_hub
+    }
+
+    /// The hold left the hub and nothing is armed: coming up now dismisses.
+    pub(crate) const fn dismisses(self) -> bool {
+        self.left_hub && self.armed.is_none()
+    }
+
+    /// Back inside the hub after leaving it, with nothing armed.
+    pub(crate) const fn back_in_hub(self) -> bool {
+        self.dismisses() && self.in_hub
+    }
+
+    /// What the trigger coming up now does.
+    pub(crate) const fn release(self) -> Release {
+        match self.armed {
+            Some(slot) => Release::Select(slot),
+            None if self.left_hub => Release::Dismiss,
+            None => Release::OpenForClick,
+        }
     }
 
     /// Follow the pointer to `offset` from the press point. A sector whose
@@ -146,7 +195,10 @@ impl Arming {
         } else {
             self.lean
         };
-        let next = (offset.0.hypot(offset.1) >= reach)
+        let distance = offset.0.hypot(offset.1);
+        self.in_hub = distance < self.lean;
+        self.left_hub |= !self.in_hub;
+        let next = (distance >= reach)
             .then(|| sector(offset.0, offset.1))
             .filter(|slot| populated(*slot));
         let fresh = next.filter(|slot| self.armed != Some(*slot));

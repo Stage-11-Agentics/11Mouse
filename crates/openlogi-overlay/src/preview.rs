@@ -12,7 +12,8 @@
 //! window of `OPENLOGI_RING_PREVIEW_SIZE=w,h` that stands in for the display,
 //! pressed at `OPENLOGI_RING_PREVIEW_PRESS=x,y` within it, with the pointer at
 //! `OPENLOGI_RING_PREVIEW_POINTER=dx,dy` from the press point (the line and
-//! the slot it arms). `OPENLOGI_RING_PREVIEW_CLICK=1` draws the rose left
+//! the slot it arms), having passed `OPENLOGI_RING_PREVIEW_VIA=dx,dy` on the
+//! way when set (a hold that left the hub). `OPENLOGI_RING_PREVIEW_CLICK=1` draws the rose left
 //! open for a click instead, with the hovered wedge lit.
 //!
 //! `OPENLOGI_RING_PREVIEW_PNG=<path>` never shows the window: it draws one
@@ -157,6 +158,7 @@ pub(crate) fn run(which: &str) {
         tracing: true,
     });
     let pointer = pair("OPENLOGI_RING_PREVIEW_POINTER");
+    let via = pair("OPENLOGI_RING_PREVIEW_VIA");
     let png = std::env::var("OPENLOGI_RING_PREVIEW_PNG")
         .ok()
         .filter(|path| !path.is_empty());
@@ -190,7 +192,7 @@ pub(crate) fn run(which: &str) {
                 if let Some(frame) = rose {
                     view = view.rose(Some(frame));
                     if let Some(offset) = pointer {
-                        view = view.preview_pointer(offset);
+                        view = view.preview_pointer(via, offset);
                     }
                     if click {
                         view = view.preview_rose_click(slot_named(&hover));

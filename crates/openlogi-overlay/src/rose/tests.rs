@@ -40,22 +40,55 @@ fn a_sector_spans_22_5_degrees_either_side_of_its_point() {
 }
 
 #[test]
-fn a_slot_arms_at_the_lean_and_lets_go_only_under_the_disarm_distance() {
+fn a_slot_arms_at_the_lean_and_lets_go_only_back_inside_the_hub() {
     let mut arming = Arming::new(16.0);
     assert_eq!(arming.follow((0.0, -15.9), ALL), None, "short of the lean");
     assert_eq!(arming.follow((0.0, -16.0), ALL), Some(S::Top), "arms");
     assert_eq!(
-        arming.follow((0.0, -12.0), ALL),
+        arming.follow((0.0, -14.0), ALL),
         None,
         "still armed: no tick"
     );
     assert_eq!(arming.armed(), Some(S::Top));
-    assert_eq!(arming.follow((0.0, -10.0), ALL), None);
-    assert_eq!(arming.armed(), Some(S::Top), "10 pt still holds it");
-    arming.follow((0.0, -9.9), ALL);
-    assert_eq!(arming.armed(), None, "lets go under 10 pt");
-    arming.follow((0.0, -12.0), ALL);
+    assert_eq!(arming.follow((0.0, -13.0), ALL), None);
+    assert_eq!(arming.armed(), Some(S::Top), "13 pt still holds it");
+    arming.follow((0.0, -12.9), ALL);
+    assert_eq!(arming.armed(), None, "lets go under 13 pt, inside the hub");
+    arming.follow((0.0, -15.0), ALL);
     assert_eq!(arming.armed(), None, "re-arming needs the full lean again");
+}
+
+#[test]
+fn a_tap_that_never_leaves_the_hub_stays_open_for_a_click() {
+    let mut arming = Arming::new(16.0);
+    assert_eq!(arming.release(), Release::OpenForClick);
+    arming.follow((10.0, -11.0), ALL);
+    arming.follow((2.0, 1.0), ALL);
+    assert!(!arming.left_hub());
+    assert_eq!(arming.release(), Release::OpenForClick);
+}
+
+#[test]
+fn coming_back_into_the_hub_with_nothing_armed_dismisses() {
+    let mut arming = Arming::new(16.0);
+    arming.follow((0.0, -60.0), ALL);
+    assert_eq!(arming.release(), Release::Select(S::Top));
+    assert!(arming.left_hub() && !arming.dismisses());
+    arming.follow((0.0, -14.0), ALL);
+    assert!(!arming.back_in_hub(), "still armed between 13 and 16 pt");
+    arming.follow((1.0, -2.0), ALL);
+    assert!(arming.back_in_hub());
+    assert_eq!(arming.release(), Release::Dismiss);
+}
+
+#[test]
+fn an_empty_sector_dismisses_without_inverting_the_hub() {
+    let mut arming = Arming::new(16.0);
+    let no_top = |slot: ActionRingSlot| slot != S::Top;
+    arming.follow((0.0, -200.0), no_top);
+    assert!(arming.dismisses());
+    assert!(!arming.back_in_hub(), "out over the wedge, not in the hub");
+    assert_eq!(arming.release(), Release::Dismiss);
 }
 
 #[test]
