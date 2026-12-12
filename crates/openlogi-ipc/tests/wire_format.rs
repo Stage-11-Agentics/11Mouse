@@ -48,7 +48,7 @@ use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, ActionRingPresentation, AgentRequest,
     AgentSnapshot, AgentStatus, ClientKind, ConfigReloadError, ForegroundApps, FoundDevice,
     Identity, InventoryHealth, MonitorEvent, Observation, PROTOCOL_VERSION, PairingCommandError,
-    PairingFailure, PairingPhase, PairingUpdate, RingObservation,
+    PairingFailure, PairingPhase, PairingUpdate, RingObservation, RingPick,
 };
 use succession::{Compat, Run};
 
@@ -258,18 +258,24 @@ fn action_ring_types() {
             trigger_released: true,
             release_selects: true,
             look: ActionRingLook::Keypad,
+            far: BTreeMap::new(),
         },
-        // The released and selects flags, then the look's variant index.
-        "2a010003437574000701026672010100",
+        // The released and selects flags, the look's variant index, then the
+        // empty far map's length.
+        "2a01000343757400070102667201010000",
     );
-    // A rose: variant 1, the lean byte, then the break as an optional varint.
+    // A rose: variant 1, the lean byte, the break as an optional varint, then
+    // the far distance.
     assert_wire(
         &ActionRingLook::Rose {
             lean: 16,
             break_at: Some(340),
+            far_at: 86,
         },
-        "011001fb5401",
+        "011001fb540156",
     );
+    // A pick: the slot's variant index, then the row's (far is 1).
+    assert_wire(&RingPick::far(ActionRingSlot::Top), "0001");
     // The literal flag is one byte between label and icon.
     assert_wire(
         &ActionRingPresentation {

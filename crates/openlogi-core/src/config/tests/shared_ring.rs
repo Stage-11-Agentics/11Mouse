@@ -3,7 +3,8 @@
 use super::*;
 use crate::binding::{
     Action, ActionRingConfig, ActionRingLayout, ActionRingLook, ActionRingSlot, ActionRingStyle,
-    DEFAULT_ROSE_BREAK_AT, DEFAULT_ROSE_LEAN, ROSE_BREAK_AT_MIN, ROSE_LEAN_RANGE, RingAction,
+    DEFAULT_ROSE_BREAK_AT, DEFAULT_ROSE_FAR_AT, DEFAULT_ROSE_LEAN, ROSE_BREAK_AT_MIN,
+    ROSE_FAR_AT_MIN, ROSE_LEAN_RANGE, RingAction,
 };
 
 fn shared() -> Config {
@@ -90,7 +91,7 @@ fn a_ring_without_style_keys_stays_the_keypad() {
         .parse()
         .expect("reparse");
     let ring = written["action_ring"].as_table().expect("ring table");
-    for key in ["style", "lean", "break_at"] {
+    for key in ["style", "lean", "break_at", "far_at"] {
         assert!(!ring.contains_key(key), "{key} written for a keypad ring");
     }
 }
@@ -105,7 +106,8 @@ fn a_rose_ring_parses_and_roundtrips() {
         cfg.action_ring("mouse").look(),
         ActionRingLook::Rose {
             lean: 20,
-            break_at: Some(400)
+            break_at: Some(400),
+            far_at: DEFAULT_ROSE_FAR_AT,
         }
     );
     let restored = write_and_read(&cfg);
@@ -117,7 +119,8 @@ fn a_rose_ring_parses_and_roundtrips() {
         plain.action_ring("mouse").look(),
         ActionRingLook::Rose {
             lean: DEFAULT_ROSE_LEAN,
-            break_at: Some(DEFAULT_ROSE_BREAK_AT)
+            break_at: Some(DEFAULT_ROSE_BREAK_AT),
+            far_at: DEFAULT_ROSE_FAR_AT,
         }
     );
 }
@@ -163,4 +166,56 @@ fn a_rose_break_of_zero_never_breaks_and_a_short_one_is_held_to_the_minimum() {
 fn an_unknown_style_is_rejected() {
     toml::from_str::<Config>("schema_version = 7\n[action_ring]\nstyle = \"pie\"\n")
         .expect_err("a style the overlay cannot draw");
+}
+
+#[test]
+fn a_slot_may_hold_one_far_slot_that_roundtrips() {
+    let cfg: Config = toml::from_str(concat!(
+        "schema_version = 7\n[action_ring]\nstyle = \"rose\"\nfar_at = 90\n",
+        "[action_ring.default.slots.Top]\naction = \"Cut\"\n",
+        "[action_ring.default.slots.BottomRight]\naction = \"BrowserForward\"\n",
+        "[action_ring.default.slots.BottomRight.far]\nicon = \"SelectAll\"\nlabel = \"Return\"\n",
+        "[action_ring.default.slots.BottomRight.far.action]\nCustomShortcut = \"Return\"\n",
+    ))
+    .expect("parse");
+    let ring = cfg.action_ring("mouse");
+    let entry = &ring.default.slots[&ActionRingSlot::BottomRight];
+    assert_eq!(entry.action(), &Action::BrowserForward);
+    let far = entry.far().expect("far slot");
+    assert_eq!(far.custom_label(), Some("Return"));
+    assert!(far.far().is_none());
+    assert!(
+        ring.default.slots[&ActionRingSlot::Top].far().is_none(),
+        "a slot without a far table has none"
+    );
+    match ring.look() {
+        ActionRingLook::Rose { far_at, .. } => assert_eq!(far_at, 90),
+        ActionRingLook::Keypad => panic!("a rose resolved to the keypad"),
+    }
+    assert_eq!(write_and_read(&cfg).action_ring, cfg.action_ring);
+}
+
+#[test]
+fn a_far_slot_cannot_hold_its_own_far_slot() {
+    let error = toml::from_str::<Config>(concat!(
+        "schema_version = 7\n[action_ring]\nstyle = \"rose\"\n",
+        "[action_ring.default.slots.Top]\naction = \"Cut\"\n",
+        "[action_ring.default.slots.Top.far]\naction = \"Copy\"\n",
+        "[action_ring.default.slots.Top.far.far]\naction = \"Paste\"\n",
+    ))
+    .expect_err("a far inside a far");
+    assert!(error.to_string().contains("far slot of its own"), "{error}");
+}
+
+#[test]
+fn a_short_far_at_is_held_to_the_minimum() {
+    let ring = ActionRingConfig {
+        style: ActionRingStyle::Rose,
+        far_at: 1,
+        ..ActionRingConfig::default()
+    };
+    match ring.look() {
+        ActionRingLook::Rose { far_at, .. } => assert_eq!(far_at, ROSE_FAR_AT_MIN),
+        ActionRingLook::Keypad => panic!("a rose resolved to the keypad"),
+    }
 }

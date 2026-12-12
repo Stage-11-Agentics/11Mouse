@@ -89,13 +89,12 @@ fn main() -> Result<()> {
                     let placement = match RingPlacement::capture(cx) {
                         // A rose whose trigger is still down covers the
                         // display; one already released covers the rose.
-                        Ok(placement) => {
-                            placement.for_look(invocation.look, !invocation.trigger_released)
-                        }
+                        Ok(placement) => placement.for_ring(&invocation),
                         Err(error) => {
                             warn!(%error, "could not locate Actions Ring display");
                             let _ = commands.send(OverlayCommand::Cancel {
                                 session_id: invocation.session_id,
+                                line: None,
                             });
                             return None;
                         }
@@ -179,7 +178,10 @@ fn present(
     {
         warn!(%error, "could not position Actions Ring window");
         let _ = handle.update(cx, |_, window, _| window.remove_window());
-        let _ = commands.send(OverlayCommand::Cancel { session_id });
+        let _ = commands.send(OverlayCommand::Cancel {
+            session_id,
+            line: None,
+        });
         return None;
     }
     close_when_expired(handle, commands.clone(), session_id, lifetime, cx);
@@ -214,7 +216,10 @@ fn move_to_click_window(
         Ok(handle) => present(handle, placement, commands, session_id, lifetime, cx),
         Err(error) => {
             warn!(%error, "could not open the rose's click window");
-            let _ = commands.send(OverlayCommand::Cancel { session_id });
+            let _ = commands.send(OverlayCommand::Cancel {
+                session_id,
+                line: None,
+            });
             None
         }
     }
@@ -235,7 +240,10 @@ fn close_when_expired(
             .update(cx, |_, window, _| window.remove_window())
             .is_ok()
         {
-            let _ = commands.send(OverlayCommand::Cancel { session_id });
+            let _ = commands.send(OverlayCommand::Cancel {
+                session_id,
+                line: None,
+            });
         }
     })
     .detach();
@@ -253,6 +261,7 @@ fn closes_unseen(
     if closes {
         let _ = commands.send(OverlayCommand::Cancel {
             session_id: invocation.session_id,
+            line: None,
         });
     }
     closes

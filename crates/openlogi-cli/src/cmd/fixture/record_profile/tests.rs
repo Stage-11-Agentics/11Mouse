@@ -246,6 +246,29 @@ impl Agent for TestAgent {
         unreachable!("profile capture must not drive the Actions Ring")
     }
 
+    async fn action_ring_hover_pick(
+        self,
+        _: TarpcContext,
+        _session_id: u64,
+        _pick: openlogi_ipc::RingPick,
+    ) -> Result<(), ActionRingCommandError> {
+        unreachable!("profile capture must not drive the Actions Ring")
+    }
+
+    async fn action_ring_activate_pick(
+        self,
+        _: TarpcContext,
+        _session_id: u64,
+        _pick: openlogi_ipc::RingPick,
+        _line: Option<u16>,
+    ) -> Result<(), ActionRingCommandError> {
+        unreachable!("profile capture must not drive the Actions Ring")
+    }
+
+    async fn action_ring_close(self, _: TarpcContext, _session_id: u64, _line: Option<u16>) {
+        unreachable!("profile capture must not drive the Actions Ring")
+    }
+
     async fn identity(self, _: TarpcContext) -> Identity {
         unreachable!("profile capture does not need run identity")
     }

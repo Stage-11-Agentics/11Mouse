@@ -25,7 +25,7 @@ use openlogi_ipc::transport;
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, Agent, AgentSnapshot, AgentStatus, ClientKind,
     ConfigReloadError, Generation, Identity, MonitorEvent, Observation, PROTOCOL_VERSION,
-    PairingCommandError, PairingUpdate, RingObservation,
+    PairingCommandError, PairingUpdate, RingObservation, RingPick,
 };
 use succession::Compat;
 
@@ -316,11 +316,7 @@ impl Agent for AgentServer {
         session_id: u64,
         slot: ActionRingSlot,
     ) -> Result<(), ActionRingCommandError> {
-        if let Some(hover) = self.action_ring.hover(session_id, slot)? {
-            self.ring_haptics
-                .play(hover.haptic_route, HapticWaveform::SubtleCollision, "hover");
-        }
-        Ok(())
+        self.ring_hover(session_id, RingPick::near(slot))
     }
 
     async fn action_ring_activate(
@@ -329,7 +325,55 @@ impl Agent for AgentServer {
         session_id: u64,
         slot: ActionRingSlot,
     ) -> Result<(), ActionRingCommandError> {
-        let activation = self.action_ring.activate(session_id, slot)?;
+        self.ring_activate(session_id, RingPick::near(slot), None)
+    }
+
+    async fn action_ring_cancel(self, _: Context, session_id: u64) {
+        self.action_ring.cancel(session_id, None);
+    }
+
+    async fn action_ring_hover_pick(
+        self,
+        _: Context,
+        session_id: u64,
+        pick: RingPick,
+    ) -> Result<(), ActionRingCommandError> {
+        self.ring_hover(session_id, pick)
+    }
+
+    async fn action_ring_activate_pick(
+        self,
+        _: Context,
+        session_id: u64,
+        pick: RingPick,
+        line: Option<u16>,
+    ) -> Result<(), ActionRingCommandError> {
+        self.ring_activate(session_id, pick, line)
+    }
+
+    async fn action_ring_close(self, _: Context, session_id: u64, line: Option<u16>) {
+        self.action_ring.cancel(session_id, line);
+    }
+}
+
+impl AgentServer {
+    /// A changed highlighted slot: one haptic tick per new slot or row.
+    fn ring_hover(&self, session_id: u64, pick: RingPick) -> Result<(), ActionRingCommandError> {
+        if let Some(hover) = self.action_ring.hover(session_id, pick)? {
+            self.ring_haptics
+                .play(hover.haptic_route, HapticWaveform::SubtleCollision, "hover");
+        }
+        Ok(())
+    }
+
+    /// Run the snapshotted action at `pick` and end the session.
+    fn ring_activate(
+        &self,
+        session_id: u64,
+        pick: RingPick,
+        line: Option<u16>,
+    ) -> Result<(), ActionRingCommandError> {
+        let activation = self.action_ring.activate(session_id, pick, line)?;
         self.dispatcher
             .dispatch(&activation.action, Some(&activation.device_key));
         self.ring_haptics.play(
@@ -338,10 +382,6 @@ impl Agent for AgentServer {
             "activation",
         );
         Ok(())
-    }
-
-    async fn action_ring_cancel(self, _: Context, session_id: u64) {
-        self.action_ring.cancel(session_id);
     }
 }
 

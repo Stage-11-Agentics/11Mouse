@@ -44,16 +44,12 @@ impl RingPlacement {
             reason = "only the Windows build calls it; tests compile it elsewhere"
         )
     )]
-    pub(crate) const fn for_look(
-        self,
-        _look: openlogi_core::binding::ActionRingLook,
-        _tracing: bool,
-    ) -> Self {
+    pub(crate) const fn for_ring(self, _invocation: &openlogi_ipc::ActionRingInvocation) -> Self {
         self
     }
 
     /// Never a rose on Windows, so never a rose's click window; see
-    /// [`Self::for_look`].
+    /// [`Self::for_ring`].
     #[expect(
         clippy::unused_self,
         reason = "matches the other platforms' placement API"
@@ -69,7 +65,7 @@ impl RingPlacement {
         None
     }
 
-    /// Never a rose on Windows; see [`Self::for_look`].
+    /// Never a rose on Windows; see [`Self::for_ring`].
     #[expect(
         clippy::unused_self,
         reason = "matches the other platforms' placement API"

@@ -13,7 +13,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, rgb, svg,
 };
 use openlogi_core::binding::{Action, ActionRingSlot};
-use openlogi_ipc::ActionRingInvocation;
+use openlogi_ipc::{ActionRingInvocation, ActionRingPresentation, RingPick, RingRow};
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
 // The keypad and its sheet (cell, gap, padding, readout row, glyph sizes,
 // where each position sits, its compass code) are shared with the settings
@@ -230,6 +230,22 @@ pub(crate) struct RingView {
     hold_timer: Option<Task<()>>,
 }
 
+/// What `invocation` shows for `pick`: a slot of the disc, or a far slot.
+fn presentation(
+    invocation: &ActionRingInvocation,
+    pick: RingPick,
+) -> Option<&ActionRingPresentation> {
+    match pick.row {
+        RingRow::Near => invocation.slots.get(&pick.slot),
+        RingRow::Far => invocation.far.get(&pick.slot),
+    }
+}
+
+/// Whether `invocation` populates `pick`.
+fn holds(invocation: &ActionRingInvocation, pick: RingPick) -> bool {
+    presentation(invocation, pick).is_some()
+}
+
 impl RingView {
     /// Open a view on `invocation`, reporting interactions through `commands`.
     pub(crate) fn new(
@@ -391,25 +407,29 @@ impl RingView {
         self.armed = None;
         self.hold_timer.take();
         cx.notify();
-        let target = if self.rose.is_some() {
-            match self.rose_release_target() {
-                Some(slot) if selects => Some(slot),
+        let (target, line) = if self.rose.is_some() {
+            let armed = self.rose_release_target();
+            let line = self.rose_line();
+            match armed {
+                Some(pick) if selects => (Some(pick), line),
                 _ if selects || was_held => {
-                    self.cancel();
+                    self.close(line);
                     window.remove_window();
                     return false;
                 }
                 _ => return self.rose_open_for_click(),
             }
         } else {
-            selects.then(|| self.release_target()).flatten()
+            let slot = selects.then(|| self.release_target()).flatten();
+            (slot.map(RingPick::near), None)
         };
-        let Some(slot) = target else {
+        let Some(pick) = target else {
             return false;
         };
         let _ = self.commands.send(OverlayCommand::Activate {
             session_id: self.invocation.session_id,
-            slot,
+            pick,
+            line,
         });
         window.remove_window();
         false
@@ -423,8 +443,15 @@ impl RingView {
     /// Report this ring cancelled. The window is closed by the caller, which
     /// is the only one holding the handle.
     pub(crate) fn cancel(&self) {
+        self.close(None);
+    }
+
+    /// Report this ring closed with nothing run; `line` is the rose line's
+    /// length when a held release closed it.
+    fn close(&self, line: Option<u16>) {
         let _ = self.commands.send(OverlayCommand::Cancel {
             session_id: self.invocation.session_id,
+            line,
         });
     }
 
@@ -475,9 +502,10 @@ impl RingView {
                 if *hovered && this.hovered != Some(slot) {
                     this.hovered = Some(slot);
                     this.armed = this.armed_slot();
-                    let _ = this
-                        .commands
-                        .send(OverlayCommand::Hover { session_id, slot });
+                    let _ = this.commands.send(OverlayCommand::Hover {
+                        session_id,
+                        pick: RingPick::near(slot),
+                    });
                     cx.notify();
                 } else if !*hovered && this.hovered == Some(slot) {
                     this.hovered = None;
@@ -487,7 +515,11 @@ impl RingView {
             }))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                let _ = activate.send(OverlayCommand::Activate { session_id, slot });
+                let _ = activate.send(OverlayCommand::Activate {
+                    session_id,
+                    pick: RingPick::near(slot),
+                    line: None,
+                });
                 window.remove_window();
             })
             .into_any_element()
@@ -495,7 +527,17 @@ impl RingView {
 
     /// The label for a populated slot, localized unless user-authored.
     fn slot_label(&self, slot: ActionRingSlot) -> Option<String> {
-        let presentation = self.invocation.slots.get(&slot)?;
+        self.pick_label(RingPick::near(slot))
+    }
+
+    /// What the ring shows for `pick`, when it is populated.
+    fn presentation(&self, pick: RingPick) -> Option<&ActionRingPresentation> {
+        presentation(&self.invocation, pick)
+    }
+
+    /// The label of `slot`, or of its far slot.
+    fn pick_label(&self, pick: RingPick) -> Option<String> {
+        let presentation = self.presentation(pick)?;
         // User-authored labels render verbatim: passing them through the
         // localization table would translate any label that happens to
         // collide with a known key ("Copy" → "Copier" under fr).
@@ -547,7 +589,7 @@ impl RingView {
             }))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                let _ = commands.send(OverlayCommand::Cancel { session_id });
+                let _ = commands.send(OverlayCommand::Cancel { session_id, line: None });
                 window.remove_window();
             })
     }
@@ -708,7 +750,7 @@ impl Render for RingView {
                 }
             }))
             .on_click(move |_, window, _| {
-                let _ = root_commands.send(OverlayCommand::Cancel { session_id });
+                let _ = root_commands.send(OverlayCommand::Cancel { session_id, line: None });
                 window.remove_window();
             })
             .into_any_element()

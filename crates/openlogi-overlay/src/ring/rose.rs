@@ -27,12 +27,13 @@ use gpui::{
     Window, canvas, div, img, point, prelude::FluentBuilder as _, px, svg,
 };
 use openlogi_core::binding::ActionRingSlot;
+use openlogi_ipc::{RingPick, RingRow};
 use openlogi_ui::ring_keypad::{COMPASS_W, compass};
 
-use super::{HELD_RULE, MONO, READOUT_TEXT, RingView, accent, custom_icon_path};
+use super::{HELD_RULE, MONO, READOUT_TEXT, RingView, accent, custom_icon_path, holds};
 use crate::ipc::OverlayCommand;
 use crate::rose::{
-    Arming, CUSTOM_GLYPH, DISC, Pt, READOUT_H, READOUT_TOP, READOUT_W, Rose, WEDGE_GLYPH,
+    Arming, CUSTOM_GLYPH, DISC, FAR_IN, FAR_OUT, Pt, READOUT_H, READOUT_W, Rose, WEDGE_GLYPH,
 };
 
 /// How often the pointer is read while the line follows it. Faster than any
@@ -52,6 +53,9 @@ const WASH: f32 = 0.14;
 const HOVER_EDGE: f32 = 1.5;
 /// Segments per 45° of arc: far finer than a point at the disc's radius.
 const ARC_STEPS: u16 = 16;
+/// The readout's compass code box once the rose has a far row, wide enough
+/// for a far slot's code ("SE+") so nothing moves between rows.
+const FAR_COMPASS_W: f32 = 26.0;
 
 /// Where the rose's window is and what the press was, in global points, as
 /// placement captured them.
@@ -79,8 +83,9 @@ pub(super) struct RoseState {
     /// The pointer, display-local, as last read.
     pointer: Pt,
     arming: Arming,
-    /// The slot under the pointer once the ring is open for a click.
-    hovered: Option<ActionRingSlot>,
+    /// The slot, or far slot, under the pointer once the ring is open for a
+    /// click.
+    hovered: Option<RingPick>,
     /// The pointer is over the hub once the ring is open for a click.
     over_hub: bool,
     poll: Option<Task<()>>,
@@ -89,7 +94,7 @@ pub(super) struct RoseState {
 impl RoseState {
     pub(super) fn new(frame: RoseFrame) -> Self {
         Self {
-            centre: Rose::centre_on(frame.press, frame.display_size),
+            centre: frame.rose.centre_on(frame.press, frame.display_size),
             pointer: frame.press,
             arming: Arming::new(frame.rose),
             hovered: None,
@@ -142,11 +147,11 @@ impl RingView {
     /// drawn without a live cursor.
     #[cfg(feature = "ring-preview")]
     pub(crate) fn preview_pointer(mut self, via: Option<Pt>, offset: Pt) -> Self {
-        let slots = self.invocation.slots.clone();
+        let invocation = &self.invocation;
         if let Some(rose) = self.rose.as_mut() {
             rose.pointer = (rose.frame.press.0 + offset.0, rose.frame.press.1 + offset.1);
             for step in via.into_iter().chain([offset]) {
-                rose.arming.follow(step, |slot| slots.contains_key(&slot));
+                rose.arming.follow(step, |pick| holds(invocation, pick));
             }
         }
         self
@@ -155,17 +160,13 @@ impl RingView {
     /// Preview builds only: leave the rose open for a click, with `slot`
     /// under the pointer, or the hub when `over_hub`.
     #[cfg(feature = "ring-preview")]
-    pub(crate) fn preview_rose_click(
-        mut self,
-        hovered: Option<ActionRingSlot>,
-        over_hub: bool,
-    ) -> Self {
+    pub(crate) fn preview_rose_click(mut self, hovered: Option<RingPick>, over_hub: bool) -> Self {
         self.trigger_down = false;
         self.held = false;
         if let Some(rose) = self.rose.as_mut() {
             rose.frame.tracing = false;
             rose.arming = Arming::new(rose.frame.rose);
-            rose.hovered = hovered.filter(|slot| self.invocation.slots.contains_key(slot));
+            rose.hovered = hovered.filter(|pick| holds(&self.invocation, *pick));
             rose.over_hub = over_hub;
         }
         self
@@ -200,7 +201,7 @@ impl RingView {
         let Some(pointer) = self.rose_pointer() else {
             return self.rose.as_ref().is_some_and(|rose| rose.frame.tracing);
         };
-        let slots = &self.invocation.slots;
+        let invocation = &self.invocation;
         let Some(rose) = self.rose.as_mut() else {
             return false;
         };
@@ -215,11 +216,12 @@ impl RingView {
             pointer.0 - rose.frame.press.0,
             pointer.1 - rose.frame.press.1,
         );
-        if let Some(slot) = rose.arming.follow(offset, |slot| slots.contains_key(&slot)) {
-            // The agent plays the haptic tick for a newly highlighted slot.
+        if let Some(pick) = rose.arming.follow(offset, |pick| holds(invocation, pick)) {
+            // The agent plays the haptic tick for a newly highlighted slot or
+            // row.
             let _ = self
                 .commands
-                .send(OverlayCommand::Hover { session_id, slot });
+                .send(OverlayCommand::Hover { session_id, pick });
         }
         cx.notify();
         true
@@ -239,11 +241,11 @@ impl RingView {
         ))
     }
 
-    /// The slot the rose's line arms right now, from the live pointer. Letting
-    /// go runs it; with none, letting go closes the ring.
-    pub(super) fn rose_release_target(&mut self) -> Option<ActionRingSlot> {
+    /// The slot, and its row, the rose's line arms right now, from the live
+    /// pointer. Letting go runs it; with none, letting go closes the ring.
+    pub(super) fn rose_release_target(&mut self) -> Option<RingPick> {
         let pointer = self.rose_pointer();
-        let slots = &self.invocation.slots;
+        let invocation = &self.invocation;
         let rose = self.rose.as_mut()?;
         if let Some(pointer) = pointer {
             rose.pointer = pointer;
@@ -251,9 +253,23 @@ impl RingView {
                 pointer.0 - rose.frame.press.0,
                 pointer.1 - rose.frame.press.1,
             );
-            rose.arming.follow(offset, |slot| slots.contains_key(&slot));
+            rose.arming.follow(offset, |pick| holds(invocation, pick));
         }
         rose.arming.armed()
+    }
+
+    /// The rose line's length in whole points, from the press point to the
+    /// pointer as last read: what the agent logs at a held release.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a length is never negative, and the cast saturates at u16::MAX, far past any display"
+    )]
+    pub(super) fn rose_line(&self) -> Option<u16> {
+        let rose = self.rose.as_ref()?;
+        let length =
+            (rose.pointer.0 - rose.frame.press.0).hypot(rose.pointer.1 - rose.frame.press.1);
+        Some(length.round() as u16)
     }
 
     /// A ring with no hold to release (opened by a gesture) stays open for a
@@ -282,17 +298,18 @@ impl RingView {
     ) {
         if let (Some(rose), Some(frame)) = (self.rose.as_mut(), frame) {
             rose.frame = frame;
-            rose.centre = Rose::centre_on(frame.press, frame.display_size);
+            rose.centre = frame.rose.centre_on(frame.press, frame.display_size);
             self.origin = origin;
             cx.notify();
         }
     }
 
-    /// The slot under a window-local position, once open for a click.
-    fn rose_slot_at(&self, position: gpui::Point<Pixels>) -> Option<ActionRingSlot> {
+    /// The slot, or far slot, under a window-local position, once open for a
+    /// click.
+    fn rose_slot_at(&self, position: gpui::Point<Pixels>) -> Option<RingPick> {
         let rose = self.rose.as_ref()?;
-        rose.frame.rose.slot_at(rose.rose_point(position), |slot| {
-            self.invocation.slots.contains_key(&slot)
+        rose.frame.rose.slot_at(rose.rose_point(position), |pick| {
+            holds(&self.invocation, pick)
         })
     }
 
@@ -320,7 +337,7 @@ impl RingView {
         };
         let hub_pressed = dismiss && (self.held || !tracing);
         let readout = match armed.or(hovered) {
-            Some(slot) => Named::Slot(slot),
+            Some(pick) => Named::Slot(pick),
             None if dismiss => Named::Dismiss,
             None => Named::Nothing,
         };
@@ -355,19 +372,19 @@ impl RingView {
                     if this.rose.as_ref().is_none_or(|rose| rose.frame.tracing) {
                         return;
                     }
-                    let slot = this.rose_slot_at(event.position);
+                    let pick = this.rose_slot_at(event.position);
                     let over_hub = this.rose_hub_at(event.position);
                     if let Some(rose) = this.rose.as_mut()
-                        && (rose.hovered != slot || rose.over_hub != over_hub)
+                        && (rose.hovered != pick || rose.over_hub != over_hub)
                     {
-                        if rose.hovered != slot
-                            && let Some(slot) = slot
+                        if rose.hovered != pick
+                            && let Some(pick) = pick
                         {
                             let _ = this
                                 .commands
-                                .send(OverlayCommand::Hover { session_id, slot });
+                                .send(OverlayCommand::Hover { session_id, pick });
                         }
-                        rose.hovered = slot;
+                        rose.hovered = pick;
                         rose.over_hub = over_hub;
                         cx.notify();
                     }
@@ -376,8 +393,15 @@ impl RingView {
             .on_click(cx.listener(
                 move |this, event: &gpui::ClickEvent, window, _| {
                     let command = match this.rose_slot_at(event.position()) {
-                        Some(slot) => OverlayCommand::Activate { session_id, slot },
-                        None => OverlayCommand::Cancel { session_id },
+                        Some(pick) => OverlayCommand::Activate {
+                            session_id,
+                            pick,
+                            line: None,
+                        },
+                        None => OverlayCommand::Cancel {
+                            session_id,
+                            line: None,
+                        },
                     };
                     let _ = commands.send(command);
                     window.remove_window();
@@ -386,10 +410,12 @@ impl RingView {
         )
     }
 
-    /// One disc cut into eight wedges, the line over their fills and under
-    /// their glyphs. The hub carries a ×, the way out; its ring turns orange
-    /// with the line once a slot is armed, and it inverts when letting go (or
-    /// a click) would close the ring.
+    /// One disc cut into eight wedges, the far row's band outside it where
+    /// far slots exist, and the line over their fills and under their glyphs.
+    /// The hub carries a ×, the way out; its ring turns orange with the line
+    /// once a slot is armed, and it inverts when letting go (or a click)
+    /// would close the ring. A pressed far slot inverts, and the wedge the
+    /// line passes through on its way goes pale.
     fn paint_wedges(&self, root: Stateful<Div>, marks: Marks) -> Stateful<Div> {
         let Marks {
             pressed,
@@ -413,18 +439,14 @@ impl RingView {
             .shadow_lg();
         let centre = rose.local(rose.centre);
         let populated: Vec<ActionRingSlot> = self.invocation.slots.keys().copied().collect();
+        let far = self.far_slots();
+        let far_band = far.clone();
         let trace = self.trace(armed);
         let surface = palette.surface;
         let chip = palette.chip;
         let inverted = palette.inv_bg;
         let edge = palette.edge;
-        let (hub_fill, hub_ring, cross_ink) = if hub_pressed {
-            (inverted, inverted, palette.inv_fg)
-        } else if armed.is_some() {
-            (surface, accent(), palette.text_dim)
-        } else {
-            (surface, edge, palette.text_dim)
-        };
+        let (hub_fill, hub_ring, cross_ink) = self.hub_inks(hub_pressed, armed.is_some());
         let wash = palette.inv_bg.opacity(WASH);
         let bracket = palette.bracket_ink;
         let hub = geometry.hub();
@@ -433,14 +455,16 @@ impl RingView {
             move |bounds: Bounds<Pixels>, (), window, _| {
                 let centre = bounds.origin + centre;
                 for slot in ActionRingSlot::ALL {
-                    let colour = if pressed == Some(slot) {
+                    let colour = if pressed == Some(RingPick::near(slot)) {
                         inverted
+                    } else if pressed == Some(RingPick::far(slot)) {
+                        surface
                     } else if populated.contains(&slot) {
                         chip
                     } else {
                         surface
                     };
-                    if let Some(path) = wedge(PathBuilder::fill(), centre, slot, hub) {
+                    if let Some(path) = wedge(PathBuilder::fill(), centre, slot, hub, DISC) {
                         window.paint_path(path, colour);
                     }
                 }
@@ -450,14 +474,16 @@ impl RingView {
                 if let Some(path) = ring_outline(centre, DISC) {
                     window.paint_path(path, edge);
                 }
-                if let Some(slot) = hovered {
-                    if let Some(path) = wedge(PathBuilder::fill(), centre, slot, hub) {
-                        window.paint_path(path, wash);
-                    }
-                    let outline = PathBuilder::stroke(px(HOVER_EDGE));
-                    if let Some(path) = wedge(outline, centre, slot, hub) {
-                        window.paint_path(path, bracket);
-                    }
+                let pressed_far = pressed.filter(|pick| pick.row == RingRow::Far);
+                paint_band(
+                    window,
+                    centre,
+                    &far_band,
+                    pressed_far,
+                    (chip, inverted, edge),
+                );
+                if let Some(pick) = hovered {
+                    paint_hover(window, centre, pick, hub, (wash, bracket));
                 }
                 if let Some(path) = disc_path(centre, hub) {
                     window.paint_path(path, hub_fill);
@@ -475,16 +501,46 @@ impl RingView {
         .left_0()
         .top_0()
         .size_full();
-        let glyphs = ActionRingSlot::ALL
+        let picks = ActionRingSlot::ALL
             .into_iter()
-            .filter_map(|slot| self.rose_glyph(slot, pressed == Some(slot), WEDGE_GLYPH));
+            .map(RingPick::near)
+            .chain(far.iter().copied().map(RingPick::far));
+        let glyphs = picks
+            .filter_map(|pick| self.rose_glyph(pick, pressed == Some(pick), WEDGE_GLYPH))
+            .collect::<Vec<_>>();
         root.child(disc).child(fills).children(glyphs)
+    }
+
+    /// The slots with a far slot beyond them, when the rose draws its far row.
+    fn far_slots(&self) -> Vec<ActionRingSlot> {
+        let far_row = self
+            .rose
+            .as_ref()
+            .is_some_and(|rose| rose.frame.rose.has_far_row());
+        if far_row {
+            self.invocation.far.keys().copied().collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The hub's fill, ring and × ink: inverted when letting go (or a click)
+    /// would close the ring, an orange ring once a slot is armed.
+    fn hub_inks(&self, pressed: bool, armed: bool) -> (Hsla, Hsla, Hsla) {
+        let palette = self.palette;
+        if pressed {
+            (palette.inv_bg, palette.inv_bg, palette.inv_fg)
+        } else if armed {
+            (palette.surface, accent(), palette.text_dim)
+        } else {
+            (palette.surface, palette.edge, palette.text_dim)
+        }
     }
 
     /// The line while the trigger is down: ink until a slot arms, orange once
     /// one has, and dashed in the quieter ink, never orange, once it is too
     /// long and has broken.
-    fn trace(&self, armed: Option<ActionRingSlot>) -> Option<Trace> {
+    fn trace(&self, armed: Option<RingPick>) -> Option<Trace> {
         let rose = self.rose.as_ref()?;
         let broken = rose.arming.broken();
         rose.frame.tracing.then(|| Trace {
@@ -503,11 +559,12 @@ impl RingView {
         })
     }
 
-    /// A slot's glyph, centred in its wedge: the user's own image
-    /// when one exists for this ink, otherwise the stock glyph.
-    fn rose_glyph(&self, slot: ActionRingSlot, pressed: bool, glyph: f32) -> Option<Div> {
+    /// A slot's glyph, centred in its wedge (or a far slot's in its band):
+    /// the user's own image when one exists for this ink, otherwise the
+    /// stock glyph.
+    fn rose_glyph(&self, pick: RingPick, pressed: bool, glyph: f32) -> Option<Div> {
         let rose = self.rose.as_ref()?;
-        let presentation = self.invocation.slots.get(&slot)?;
+        let presentation = self.presentation(pick)?;
         let palette = self.palette;
         let ink = if pressed {
             palette.inv_fg
@@ -515,7 +572,10 @@ impl RingView {
             palette.text
         };
         let light_cell = palette.light != pressed;
-        let centre = Rose::slot_centre(slot);
+        let centre = match pick.row {
+            RingRow::Near => Rose::slot_centre(pick.slot),
+            RingRow::Far => Rose::far_slot_centre(pick.slot),
+        };
         let edge = CUSTOM_GLYPH.max(glyph);
         let (left, top) = rose.at((centre.0 - edge / 2.0, centre.1 - edge / 2.0));
         Some(
@@ -547,20 +607,34 @@ impl RingView {
         };
         let palette = self.palette;
         let held = self.held && rose.frame.tracing;
-        let slot = match named {
-            Named::Slot(slot) => self.slot_label(slot).map(|label| (label, slot)),
+        let pick = match named {
+            Named::Slot(pick) => self.pick_label(pick).map(|label| (label, pick)),
             Named::Dismiss | Named::Nothing => None,
         };
         // The square: orange for a slot that will run, ink for a dismiss,
-        // an outline while nothing would happen.
-        let (square_fill, label, code) = match slot {
-            Some((label, slot)) => (Some(accent()), label, compass(slot)),
-            None if named == Named::Dismiss => (Some(palette.text), "Dismiss".to_string(), ""),
-            None if held => (Some(accent()), "Held".to_string(), ""),
-            None => (None, "Actions".to_string(), ""),
+        // an outline while nothing would happen. A far slot's code carries a
+        // "+": the same direction, one row out.
+        let (square_fill, label, code) = match pick {
+            Some((label, pick)) => {
+                let code = match pick.row {
+                    RingRow::Near => compass(pick.slot).to_string(),
+                    RingRow::Far => format!("{}+", compass(pick.slot)),
+                };
+                (Some(accent()), label, code)
+            }
+            None if named == Named::Dismiss => {
+                (Some(palette.text), "Dismiss".to_string(), String::new())
+            }
+            None if held => (Some(accent()), "Held".to_string(), String::new()),
+            None => (None, "Actions".to_string(), String::new()),
+        };
+        let code_w = if rose.frame.rose.has_far_row() {
+            FAR_COMPASS_W
+        } else {
+            COMPASS_W
         };
         let lit = square_fill.is_some();
-        let (left, top) = rose.at((-READOUT_W / 2.0, READOUT_TOP));
+        let (left, top) = rose.at((-READOUT_W / 2.0, rose.frame.rose.readout_top()));
         let square = div()
             .flex_none()
             .size(px(6.0))
@@ -605,7 +679,7 @@ impl RingView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(COMPASS_W))
+                    .w(px(code_w))
                     .text_right()
                     .text_color(palette.text_2)
                     .child(SharedString::from(code)),
@@ -629,7 +703,7 @@ impl RingView {
 /// What the readout names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
-    Slot(ActionRingSlot),
+    Slot(RingPick),
     Dismiss,
     Nothing,
 }
@@ -639,10 +713,57 @@ enum Named {
 /// draws pressed because letting go (or a click) would close the ring.
 #[derive(Clone, Copy)]
 struct Marks {
-    pressed: Option<ActionRingSlot>,
-    armed: Option<ActionRingSlot>,
-    hovered: Option<ActionRingSlot>,
+    pressed: Option<RingPick>,
+    armed: Option<RingPick>,
+    hovered: Option<RingPick>,
     hub_pressed: bool,
+}
+
+/// The far row's band: a wedge per far slot just outside the disc, filled
+/// `chip` (or `inverted` for the pressed far slot) and edged in `edge`.
+fn paint_band(
+    window: &mut Window,
+    centre: gpui::Point<Pixels>,
+    slots: &[ActionRingSlot],
+    pressed: Option<RingPick>,
+    (chip, inverted, edge): (Hsla, Hsla, Hsla),
+) {
+    for &slot in slots {
+        let colour = if pressed == Some(RingPick::far(slot)) {
+            inverted
+        } else {
+            chip
+        };
+        if let Some(path) = wedge(PathBuilder::fill(), centre, slot, FAR_IN, FAR_OUT) {
+            window.paint_path(path, colour);
+        }
+        let outline = PathBuilder::stroke(px(1.0));
+        if let Some(path) = wedge(outline, centre, slot, FAR_IN, FAR_OUT) {
+            window.paint_path(path, edge);
+        }
+    }
+}
+
+/// The hovered slot of a rose open for a click, in its own row: a wash of
+/// the ink over its fill, edged in the bracket ink.
+fn paint_hover(
+    window: &mut Window,
+    centre: gpui::Point<Pixels>,
+    pick: RingPick,
+    hub: f32,
+    (wash, bracket): (Hsla, Hsla),
+) {
+    let (inner, outer) = match pick.row {
+        RingRow::Near => (hub, DISC),
+        RingRow::Far => (FAR_IN, FAR_OUT),
+    };
+    if let Some(path) = wedge(PathBuilder::fill(), centre, pick.slot, inner, outer) {
+        window.paint_path(path, wash);
+    }
+    let outline = PathBuilder::stroke(px(HOVER_EDGE));
+    if let Some(path) = wedge(outline, centre, pick.slot, inner, outer) {
+        window.paint_path(path, bracket);
+    }
 }
 
 /// The line from the press point to the pointer, in window coordinates.
@@ -689,23 +810,25 @@ fn heading(slot: ActionRingSlot) -> f32 {
     y.atan2(x)
 }
 
-/// A slot's 45° wedge of the disc, from the hub out to the rim, filled or
-/// stroked as `path` was begun.
+/// A slot's 45° wedge between radii `inner` and `outer` (the disc's, from
+/// the hub to the rim, or the far row's band), filled or stroked as `path`
+/// was begun.
 fn wedge(
     mut path: PathBuilder,
     centre: gpui::Point<Pixels>,
     slot: ActionRingSlot,
-    hub: f32,
+    inner: f32,
+    outer: f32,
 ) -> Option<gpui::Path<Pixels>> {
     let half = std::f32::consts::FRAC_PI_8;
     let start = heading(slot) - half;
     let angle = |step: u16| start + 2.0 * half * f32::from(step) / f32::from(ARC_STEPS);
-    path.move_to(polar(centre, hub, start));
+    path.move_to(polar(centre, inner, start));
     for step in 0..=ARC_STEPS {
-        path.line_to(polar(centre, DISC, angle(step)));
+        path.line_to(polar(centre, outer, angle(step)));
     }
     for step in (0..=ARC_STEPS).rev() {
-        path.line_to(polar(centre, hub, angle(step)));
+        path.line_to(polar(centre, inner, angle(step)));
     }
     path.close();
     path.build().ok()

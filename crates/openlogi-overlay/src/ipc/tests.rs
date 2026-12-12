@@ -1,4 +1,5 @@
 use super::*;
+use openlogi_core::binding::ActionRingSlot;
 
 /// A client nobody serves: all a phase transition needs to stand for "an agent
 /// answered", because an observe call is only sent once it is polled.
@@ -52,18 +53,16 @@ async fn an_agent_that_keeps_coming_back_never_accumulates_its_way_to_an_exit() 
 fn activation_takes_priority_over_queued_hover_updates() {
     let hover = OverlayCommand::Hover {
         session_id: 1,
-        slot: ActionRingSlot::Top,
+        pick: RingPick::near(ActionRingSlot::Top),
     };
     let activation = OverlayCommand::Activate {
         session_id: 1,
-        slot: ActionRingSlot::Right,
+        pick: RingPick::near(ActionRingSlot::Right),
+        line: None,
     };
     assert!(matches!(
         coalesce_command(hover, activation),
-        OverlayCommand::Activate {
-            slot: ActionRingSlot::Right,
-            ..
-        }
+        OverlayCommand::Activate { pick, .. } if pick == RingPick::near(ActionRingSlot::Right)
     ));
     assert!(matches!(
         coalesce_command(activation, hover),
@@ -78,10 +77,13 @@ fn activation_takes_priority_over_queued_hover_updates() {
 /// hovered.
 #[test]
 fn a_new_sessions_hover_survives_the_previous_sessions_dismissal() {
-    let closing = OverlayCommand::Cancel { session_id: 1 };
+    let closing = OverlayCommand::Cancel {
+        session_id: 1,
+        line: None,
+    };
     let hover = OverlayCommand::Hover {
         session_id: 2,
-        slot: ActionRingSlot::Top,
+        pick: RingPick::near(ActionRingSlot::Top),
     };
 
     assert!(matches!(
@@ -92,10 +94,14 @@ fn a_new_sessions_hover_survives_the_previous_sessions_dismissal() {
 
 #[tokio::test]
 async fn newer_activation_supersedes_a_stale_retry_immediately() {
-    let stale = OverlayCommand::Cancel { session_id: 1 };
+    let stale = OverlayCommand::Cancel {
+        session_id: 1,
+        line: None,
+    };
     let replacement = OverlayCommand::Activate {
         session_id: 2,
-        slot: ActionRingSlot::Right,
+        pick: RingPick::near(ActionRingSlot::Right),
+        line: None,
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     tx.send(replacement).unwrap();
@@ -113,10 +119,14 @@ async fn newer_activation_supersedes_a_stale_retry_immediately() {
 
 #[tokio::test]
 async fn newer_activation_supersedes_a_stalled_terminal_request() {
-    let stale = OverlayCommand::Cancel { session_id: 1 };
+    let stale = OverlayCommand::Cancel {
+        session_id: 1,
+        line: None,
+    };
     let replacement = OverlayCommand::Activate {
         session_id: 2,
-        slot: ActionRingSlot::Right,
+        pick: RingPick::near(ActionRingSlot::Right),
+        line: None,
     };
     let stale_started = std::sync::Arc::new(tokio::sync::Notify::new());
     let replacement_sent = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -165,7 +175,7 @@ async fn newer_activation_supersedes_a_stalled_terminal_request() {
 async fn stalled_hover_stops_when_the_command_channel_closes() {
     let hover = OverlayCommand::Hover {
         session_id: 1,
-        slot: ActionRingSlot::Top,
+        pick: RingPick::near(ActionRingSlot::Top),
     };
     let request_started = std::sync::Arc::new(tokio::sync::Notify::new());
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -202,13 +212,17 @@ async fn stalled_hover_stops_when_the_command_channel_closes() {
 fn only_terminal_commands_are_retryable() {
     let hover = OverlayCommand::Hover {
         session_id: 1,
-        slot: ActionRingSlot::Top,
+        pick: RingPick::near(ActionRingSlot::Top),
     };
     let activation = OverlayCommand::Activate {
         session_id: 1,
-        slot: ActionRingSlot::Top,
+        pick: RingPick::near(ActionRingSlot::Top),
+        line: None,
     };
-    let cancellation = OverlayCommand::Cancel { session_id: 1 };
+    let cancellation = OverlayCommand::Cancel {
+        session_id: 1,
+        line: None,
+    };
     assert!(!hover.is_terminal());
     assert!(activation.is_terminal());
     assert!(cancellation.is_terminal());

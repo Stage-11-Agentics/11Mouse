@@ -2,6 +2,7 @@
 
 use gpui::{Bounds, DisplayId, Pixels, Point, Size, WindowBounds, WindowOptions, point, px};
 use openlogi_core::binding::ActionRingLook;
+use openlogi_ipc::ActionRingInvocation;
 
 use crate::ring::{RoseFrame, WINDOW_SIZE, clamp_window_origin, ring_window_options};
 use crate::rose::{Pt, Rect, Rose, window_on_display};
@@ -108,15 +109,26 @@ impl RingPlacement {
         })
     }
 
-    /// Re-shape the placement for `look`. A rose whose trigger is still down
-    /// (`tracing`) covers the cursor's whole display; one already released
-    /// covers just the rose. Without a native display the ring stays the
-    /// keypad, because a rose needs to know the display it draws its line on.
+    /// Re-shape the placement for the look `invocation` asks for. A rose
+    /// whose trigger is still down covers the cursor's whole display; one
+    /// already released covers just the rose, and its far row when it has
+    /// far slots. Without a native display the ring stays the keypad, because
+    /// a rose needs to know the display it draws its line on.
     #[must_use]
-    pub(crate) fn for_look(self, look: ActionRingLook, tracing: bool) -> Self {
-        match look {
-            ActionRingLook::Rose { lean, break_at } => {
-                self.for_rose(Rose::new(lean, break_at), tracing)
+    pub(crate) fn for_ring(self, invocation: &ActionRingInvocation) -> Self {
+        match invocation.look {
+            ActionRingLook::Rose {
+                lean,
+                break_at,
+                far_at,
+            } => {
+                let rose = Rose::new(lean, break_at);
+                let rose = if invocation.far.is_empty() {
+                    rose
+                } else {
+                    rose.with_far_row(far_at)
+                };
+                self.for_rose(rose, !invocation.trigger_released)
             }
             ActionRingLook::Keypad => self,
         }
@@ -146,8 +158,8 @@ impl RingPlacement {
             Rect::new(0.0, 0.0, native.size.0, native.size.1)
         } else {
             window_on_display(
-                Rose::click_window(),
-                Rose::centre_on(native.cursor, native.size),
+                rose.click_window(),
+                rose.centre_on(native.cursor, native.size),
                 native.size,
             )
         };

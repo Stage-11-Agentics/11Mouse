@@ -406,6 +406,51 @@ pub struct ActionRingInvocation {
     /// only the agent and the overlay exchange this type, and they ship
     /// together.
     pub look: ActionRingLook,
+    /// A rose's far slots, keyed by the slot they sit beyond: a throw past
+    /// the look's `far_at` picks one. Empty for a ring without any, which then
+    /// draws and behaves as it did before far slots existed. Appended for the
+    /// fork's far row, as `look` was.
+    pub far: BTreeMap<ActionRingSlot, ActionRingPresentation>,
+}
+
+/// Which of a rose direction's two actions: the slot itself, or its far slot
+/// beyond the rim. Append-only: it crosses bincode IPC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RingRow {
+    /// The slot in the disc: the keypad's only row.
+    #[default]
+    Near,
+    /// The slot's far slot, in the band outside the disc.
+    Far,
+}
+
+/// A slot and the row of it the overlay picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RingPick {
+    /// The direction.
+    pub slot: ActionRingSlot,
+    /// Which of its actions.
+    pub row: RingRow,
+}
+
+impl RingPick {
+    /// `slot` itself, in the disc.
+    #[must_use]
+    pub const fn near(slot: ActionRingSlot) -> Self {
+        Self {
+            slot,
+            row: RingRow::Near,
+        }
+    }
+
+    /// `slot`'s far slot.
+    #[must_use]
+    pub const fn far(slot: ActionRingSlot) -> Self {
+        Self {
+            slot,
+            row: RingRow::Far,
+        }
+    }
 }
 
 /// The ring the overlay should be showing, stamped with its generation.
@@ -579,4 +624,22 @@ pub trait Agent {
     async fn read_wheel(route: DeviceRoute) -> Result<ScrollWheelMode, WriteError>;
     /// Read the current keyboard-backlight state from `route`.
     async fn read_backlight(route: DeviceRoute) -> Result<BacklightState, WriteError>;
+    /// [`Agent::action_ring_hover`] for a slot in either row, so a throw that
+    /// crosses into a far slot ticks too. Appended for the fork's far row;
+    /// only the overlay calls it, and it ships with the agent.
+    async fn action_ring_hover_pick(
+        session_id: u64,
+        pick: RingPick,
+    ) -> Result<(), ActionRingCommandError>;
+    /// [`Agent::action_ring_activate`] for a slot in either row. `line` is the
+    /// rose line's length in points when a held release ran it (`None` for a
+    /// click or the keypad), for the agent's log. Appended with the above.
+    async fn action_ring_activate_pick(
+        session_id: u64,
+        pick: RingPick,
+        line: Option<u16>,
+    ) -> Result<(), ActionRingCommandError>;
+    /// [`Agent::action_ring_cancel`] with the line's length when a held
+    /// release closed the ring, for the agent's log. Appended with the above.
+    async fn action_ring_close(session_id: u64, line: Option<u16>);
 }

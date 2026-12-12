@@ -14,7 +14,10 @@
 //! `OPENLOGI_RING_PREVIEW_POINTER=dx,dy` from the press point (the line and
 //! the slot it arms), having passed `OPENLOGI_RING_PREVIEW_VIA=dx,dy` on the
 //! way when set (a hold that left the hub). `OPENLOGI_RING_PREVIEW_CLICK=1` draws the rose left
-//! open for a click instead, with the hovered wedge lit.
+//! open for a click instead, with the hovered wedge lit; a hover name ending
+//! in `+` (`BottomRight+`) names that slot's far slot.
+//! `OPENLOGI_RING_PREVIEW_FAR=1` gives the rose c11's far row: Workspace up
+//! beyond TopLeft, Workspace down beyond BottomLeft, Return beyond BottomRight.
 //!
 //! `OPENLOGI_RING_PREVIEW_PNG=<path>` never shows the window: it draws one
 //! frame offscreen, writes it to `<path>` with its alpha (just the ring's own
@@ -26,9 +29,9 @@ use std::sync::Arc;
 use gpui::{AppContext as _, Bounds, Size, WindowBounds, WindowOptions, point, px};
 use openlogi_core::binding::{
     Action, ActionRingIcon, ActionRingLook, ActionRingSlot, DEFAULT_ROSE_BREAK_AT,
-    DEFAULT_ROSE_LEAN,
+    DEFAULT_ROSE_FAR_AT, DEFAULT_ROSE_LEAN,
 };
-use openlogi_ipc::{ActionRingInvocation, ActionRingPresentation};
+use openlogi_ipc::{ActionRingInvocation, ActionRingPresentation, RingPick};
 use tokio::sync::mpsc;
 
 use crate::ring::{RingView, RoseFrame, WINDOW_SIZE, ring_window_options};
@@ -39,6 +42,37 @@ fn slot_named(name: &str) -> Option<ActionRingSlot> {
     ActionRingSlot::ALL
         .into_iter()
         .find(|slot| format!("{slot:?}").eq_ignore_ascii_case(name))
+}
+
+/// A slot by name, or its far slot when the name ends in `+`.
+fn pick_named(name: &str) -> Option<RingPick> {
+    match name.strip_suffix('+') {
+        Some(slot) => slot_named(slot).map(RingPick::far),
+        None => slot_named(name).map(RingPick::near),
+    }
+}
+
+/// c11's far row, as Follow-up 6 sets it.
+fn far_row() -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
+    use ActionRingSlot as S;
+    BTreeMap::from([
+        (S::TopLeft, custom("Workspace ↑", ActionRingIcon::ArrowUp)),
+        (
+            S::BottomLeft,
+            custom("Workspace ↓", ActionRingIcon::ArrowDown),
+        ),
+        (S::BottomRight, custom("Return", ActionRingIcon::SelectAll)),
+    ])
+}
+
+/// The rose at the stock distances, with c11's far row when `far`.
+fn stock_rose(far: bool) -> Rose {
+    let rose = Rose::new(DEFAULT_ROSE_LEAN, Some(DEFAULT_ROSE_BREAK_AT));
+    if far {
+        rose.with_far_row(DEFAULT_ROSE_FAR_AT)
+    } else {
+        rose
+    }
 }
 
 fn pair(name: &str) -> Option<(f32, f32)> {
@@ -147,13 +181,14 @@ pub(crate) fn run(which: &str) {
     }
     let rose = std::env::var("OPENLOGI_RING_PREVIEW_ROSE").is_ok_and(|value| value == "1");
     let click = std::env::var("OPENLOGI_RING_PREVIEW_CLICK").is_ok_and(|value| value == "1");
+    let far = rose && std::env::var("OPENLOGI_RING_PREVIEW_FAR").is_ok_and(|value| value == "1");
     let (width, height) = if rose {
         pair("OPENLOGI_RING_PREVIEW_SIZE").unwrap_or((560.0, 380.0))
     } else {
         (WINDOW_SIZE, WINDOW_SIZE)
     };
     let rose = rose.then(|| RoseFrame {
-        rose: Rose::new(DEFAULT_ROSE_LEAN, Some(DEFAULT_ROSE_BREAK_AT)),
+        rose: stock_rose(far),
         display_origin: (f64::from(x), f64::from(y)),
         display_size: (width, height),
         press: pair("OPENLOGI_RING_PREVIEW_PRESS").unwrap_or((150.0, 150.0)),
@@ -174,7 +209,9 @@ pub(crate) fn run(which: &str) {
         look: rose.map_or(ActionRingLook::Keypad, |_| ActionRingLook::Rose {
             lean: DEFAULT_ROSE_LEAN,
             break_at: Some(DEFAULT_ROSE_BREAK_AT),
+            far_at: DEFAULT_ROSE_FAR_AT,
         }),
+        far: if far { far_row() } else { BTreeMap::new() },
     };
 
     let app = gpui_platform::application().with_assets(openlogi_ui::action_icons::ActionIcons);
@@ -200,7 +237,7 @@ pub(crate) fn run(which: &str) {
                     }
                     if click {
                         view = view.preview_rose_click(
-                            slot_named(&hover),
+                            pick_named(&hover),
                             hover.eq_ignore_ascii_case("center"),
                         );
                     }

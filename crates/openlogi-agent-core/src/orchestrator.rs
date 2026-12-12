@@ -850,6 +850,7 @@ impl Orchestrator {
             layout,
             language: self.config.app_settings.language.clone(),
             look: ring.look(),
+            app: self.current_app.clone(),
         })
     }
 

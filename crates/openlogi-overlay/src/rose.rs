@@ -10,6 +10,13 @@
 //! default, or never). A held press always ends the ring: letting go
 //! runs the armed slot, or closes the ring when nothing is armed.
 //!
+//! A slot may carry a far slot, drawn in a band outside the disc only where
+//! one exists: past `far_at` from the press point the line arms the far slot
+//! instead of its slot, and it lets go [`FAR_LET_GO_INSIDE`] back inside. A
+//! direction without a far slot runs its slot at any distance, and a ring
+//! with no far slots draws and behaves exactly as one did before they
+//! existed.
+//!
 //! Every length here is in points, every offset is measured from the press
 //! point or the rose's centre with screen Y pointing down, and the rose is
 //! pulled in from a display edge only for drawing: the line and the direction
@@ -26,6 +33,7 @@
 )]
 
 use openlogi_core::binding::ActionRingSlot;
+use openlogi_ipc::{RingPick, RingRow};
 
 #[cfg(test)]
 mod tests;
@@ -46,6 +54,20 @@ pub(crate) const READOUT_H: f32 = 25.0;
 /// Top of the readout, from the rose's centre: 14 pt below the disc.
 pub(crate) const READOUT_TOP: f32 = 90.0;
 const _: () = assert!(READOUT_TOP > DISC, "the readout hangs below the disc");
+
+/// The far row's band, from the rose's centre: a ring of wedges just outside
+/// the disc, drawn only where a far slot exists.
+pub(crate) const FAR_IN: f32 = 80.0;
+pub(crate) const FAR_OUT: f32 = 124.0;
+/// Distance from the rose's centre to a far slot's glyph centre.
+pub(crate) const FAR_GLYPH_RADIUS: f32 = 102.0;
+/// Top of the readout when the rose has a far row: 14 pt below the band.
+const FAR_READOUT_TOP: f32 = 138.0;
+const _: () = assert!(FAR_IN > DISC && FAR_READOUT_TOP > FAR_OUT);
+
+/// An armed far slot lets go this far inside `far_at` (72 pt at the default
+/// 86), so the row does not flicker at the rim.
+const FAR_LET_GO_INSIDE: f32 = 14.0;
 
 /// Display kept clear around the rose when it is pulled in from an edge.
 const EDGE_MARGIN: f32 = 8.0;
@@ -128,7 +150,7 @@ pub(crate) fn sector(dx: f32, dy: f32) -> ActionRingSlot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arming {
     rose: Rose,
-    armed: Option<ActionRingSlot>,
+    armed: Option<RingPick>,
     /// The line went past the break and has not come back [`MEND_INSIDE`]
     /// of it.
     broken: bool,
@@ -143,9 +165,9 @@ impl Arming {
         }
     }
 
-    /// The slot armed now. Letting go runs it; with none, letting go closes
-    /// the ring.
-    pub(crate) const fn armed(self) -> Option<ActionRingSlot> {
+    /// The slot, and its row, armed now. Letting go runs it; with none,
+    /// letting go closes the ring.
+    pub(crate) const fn armed(self) -> Option<RingPick> {
         self.armed
     }
 
@@ -155,14 +177,15 @@ impl Arming {
     }
 
     /// Follow the pointer to `offset` from the press point. A sector whose
-    /// slot is empty (`populated` says no) arms nothing. Returns the slot
-    /// when this move armed a different one than before, so the caller can
-    /// tick once per new slot.
+    /// slot is empty (`populated` says no for its near pick) arms nothing,
+    /// and its far row arms only where `populated` holds its far pick.
+    /// Returns the pick when this move armed a different slot or row than
+    /// before, so the caller can tick once per new one.
     pub(crate) fn follow(
         &mut self,
         offset: Pt,
-        populated: impl Fn(ActionRingSlot) -> bool,
-    ) -> Option<ActionRingSlot> {
+        populated: impl Fn(RingPick) -> bool,
+    ) -> Option<RingPick> {
         let distance = offset.0.hypot(offset.1);
         self.broken = self.rose.break_at.is_some_and(|at| {
             if self.broken {
@@ -176,24 +199,42 @@ impl Arming {
         } else {
             self.rose.lean
         };
-        let next = (!self.broken && distance >= reach)
+        let slot = (!self.broken && distance >= reach)
             .then(|| sector(offset.0, offset.1))
-            .filter(|slot| populated(*slot));
-        let fresh = next.filter(|slot| self.armed != Some(*slot));
+            .filter(|slot| populated(RingPick::near(*slot)));
+        let next = slot.map(|slot| {
+            let far = self.rose.far_at.is_some_and(|at| {
+                let rim = if self.armed == Some(RingPick::far(slot)) {
+                    at - FAR_LET_GO_INSIDE
+                } else {
+                    at
+                };
+                distance > rim && populated(RingPick::far(slot))
+            });
+            if far {
+                RingPick::far(slot)
+            } else {
+                RingPick::near(slot)
+            }
+        });
+        let fresh = next.filter(|pick| self.armed != Some(*pick));
         self.armed = next;
         fresh
     }
 }
 
 /// The geometry of one rose: its hub, which is the arm distance, so the
-/// line leaving the hub is the slot arming, and how long the line may grow
-/// before it breaks.
+/// line leaving the hub is the slot arming, how long the line may grow
+/// before it breaks, and where its far row starts, when it has one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rose {
     pub(crate) lean: f32,
     /// Past this distance from the press point the line breaks: nothing is
     /// armed, and letting go closes the ring. `None`, it never breaks.
     pub(crate) break_at: Option<f32>,
+    /// Past this distance from the press point a slot's far slot arms.
+    /// `None`: the ring has no far slots, and no far row is drawn.
+    pub(crate) far_at: Option<f32>,
 }
 
 impl Rose {
@@ -201,7 +242,36 @@ impl Rose {
         Self {
             lean: f32::from(lean),
             break_at: break_at.map(f32::from),
+            far_at: None,
         }
+    }
+
+    /// This rose with a far row, whose slots arm past `far_at`.
+    pub(crate) fn with_far_row(self, far_at: u16) -> Self {
+        Self {
+            far_at: Some(f32::from(far_at)),
+            ..self
+        }
+    }
+
+    /// Whether the rose draws a far row.
+    pub(crate) const fn has_far_row(self) -> bool {
+        self.far_at.is_some()
+    }
+
+    /// Top of the readout, from the rose's centre: below the far row when
+    /// there is one, else below the disc.
+    pub(crate) const fn readout_top(self) -> f32 {
+        if self.has_far_row() {
+            FAR_READOUT_TOP
+        } else {
+            READOUT_TOP
+        }
+    }
+
+    /// The rose's outer radius: the far row's band, or the disc.
+    const fn radius(self) -> f32 {
+        if self.has_far_row() { FAR_OUT } else { DISC }
     }
 
     /// Radius of the hub drawn at the disc's centre.
@@ -215,17 +285,30 @@ impl Rose {
         (x * WEDGE_GLYPH_RADIUS, y * WEDGE_GLYPH_RADIUS)
     }
 
-    /// Everything the rose draws, from its centre: the disc and the readout.
-    pub(crate) fn extent() -> Rect {
-        let half = DISC.max(READOUT_W / 2.0);
-        Rect::new(-half, -DISC, 2.0 * half, READOUT_TOP + READOUT_H + DISC)
+    /// Centre of `slot`'s far glyph, from the rose's centre.
+    pub(crate) fn far_slot_centre(slot: ActionRingSlot) -> Pt {
+        let (x, y) = slot.unit_offset();
+        (x * FAR_GLYPH_RADIUS, y * FAR_GLYPH_RADIUS)
+    }
+
+    /// Everything the rose draws, from its centre: the disc, the far row
+    /// when it has one, and the readout.
+    pub(crate) fn extent(self) -> Rect {
+        let radius = self.radius();
+        let half = radius.max(READOUT_W / 2.0);
+        Rect::new(
+            -half,
+            -radius,
+            2.0 * half,
+            self.readout_top() + READOUT_H + radius,
+        )
     }
 
     /// Where to draw the rose's centre for a press at `press` on a display of
     /// `display` size: the press point itself, pulled in only as far as it
     /// takes to keep the whole rose on the display.
-    pub(crate) fn centre_on(press: Pt, display: (f32, f32)) -> Pt {
-        let extent = Self::extent();
+    pub(crate) fn centre_on(self, press: Pt, display: (f32, f32)) -> Pt {
+        let extent = self.extent();
         let fit = |at: f32, low: f32, high: f32, size: f32| {
             let min = EDGE_MARGIN - low;
             let max = size - EDGE_MARGIN - high;
@@ -243,8 +326,8 @@ impl Rose {
 
     /// The window a rose left open for a click needs, from the rose's centre:
     /// the rose and room for its shadow.
-    pub(crate) fn click_window() -> Rect {
-        let extent = Self::extent();
+    pub(crate) fn click_window(self) -> Rect {
+        let extent = self.extent();
         Rect::new(
             extent.left - SHADOW_MARGIN,
             extent.top - SHADOW_MARGIN,
@@ -259,16 +342,27 @@ impl Rose {
     }
 
     /// The slot a click at `point` (from the rose's centre) lands on, if any
-    /// populated one. The hub and everything outside the disc land on none.
+    /// populated one: a wedge of the disc, or a far slot in the band. The
+    /// hub, the gap between disc and band, and everything beyond land on
+    /// none.
     pub(crate) fn slot_at(
         self,
         point: Pt,
-        populated: impl Fn(ActionRingSlot) -> bool,
-    ) -> Option<ActionRingSlot> {
-        (self.hub()..=DISC)
-            .contains(&point.0.hypot(point.1))
-            .then(|| sector(point.0, point.1))
-            .filter(|slot| populated(*slot))
+        populated: impl Fn(RingPick) -> bool,
+    ) -> Option<RingPick> {
+        let distance = point.0.hypot(point.1);
+        let row = if (self.hub()..=DISC).contains(&distance) {
+            RingRow::Near
+        } else if self.has_far_row() && (FAR_IN..=FAR_OUT).contains(&distance) {
+            RingRow::Far
+        } else {
+            return None;
+        };
+        let pick = RingPick {
+            slot: sector(point.0, point.1),
+            row,
+        };
+        populated(pick).then_some(pick)
     }
 }
 

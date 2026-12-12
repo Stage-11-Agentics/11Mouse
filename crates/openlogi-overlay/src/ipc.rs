@@ -15,9 +15,8 @@ use std::{
 };
 
 use openlogi_core::action_ring::DISPLAY_LIFETIME;
-use openlogi_core::binding::ActionRingSlot;
 use openlogi_ipc::client::{self, ConnectError, Observer};
-use openlogi_ipc::{ActionRingInvocation, AgentClient, ClientKind, RingObservation};
+use openlogi_ipc::{ActionRingInvocation, AgentClient, ClientKind, RingObservation, RingPick};
 use succession::Standing;
 use tarpc::context;
 use tokio::sync::mpsc;
@@ -29,14 +28,19 @@ use crate::session::allegiance;
 pub(crate) enum OverlayCommand {
     Hover {
         session_id: u64,
-        slot: ActionRingSlot,
+        pick: RingPick,
     },
+    /// Run `pick`. `line`: the rose line's length when a held release ran
+    /// it, for the agent's log.
     Activate {
         session_id: u64,
-        slot: ActionRingSlot,
+        pick: RingPick,
+        line: Option<u16>,
     },
+    /// Close with nothing run. `line`: as for `Activate`.
     Cancel {
         session_id: u64,
+        line: Option<u16>,
     },
 }
 
@@ -222,6 +226,7 @@ fn coalesce_command(current: OverlayCommand, next: OverlayCommand) -> OverlayCom
             }
             | OverlayCommand::Cancel {
                 session_id: closing,
+                ..
             },
         ) if session_id == closing => current,
         _ => next,
@@ -233,17 +238,22 @@ type CommandFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 async fn send_command(client: &AgentClient, command: OverlayCommand) -> bool {
     let ctx = context::current();
     match command {
-        OverlayCommand::Hover { session_id, slot } => client
-            .action_ring_hover(ctx, session_id, slot)
+        OverlayCommand::Hover { session_id, pick } => client
+            .action_ring_hover_pick(ctx, session_id, pick)
             .await
             .is_ok(),
-        OverlayCommand::Activate { session_id, slot } => client
-            .action_ring_activate(ctx, session_id, slot)
+        OverlayCommand::Activate {
+            session_id,
+            pick,
+            line,
+        } => client
+            .action_ring_activate_pick(ctx, session_id, pick, line)
             .await
             .is_ok(),
-        OverlayCommand::Cancel { session_id } => {
-            client.action_ring_cancel(ctx, session_id).await.is_ok()
-        }
+        OverlayCommand::Cancel { session_id, line } => client
+            .action_ring_close(ctx, session_id, line)
+            .await
+            .is_ok(),
     }
 }
 

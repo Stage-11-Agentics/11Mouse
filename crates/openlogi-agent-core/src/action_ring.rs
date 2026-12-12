@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use openlogi_core::action_ring::DISPLAY_LIFETIME;
 use openlogi_core::binding::{
-    Action, ActionRingIcon, ActionRingLayout, ActionRingLook, ActionRingSlot,
+    Action, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingLook, ActionRingSlot,
 };
 use openlogi_hid::DeviceRoute;
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, ActionRingPresentation, Generation, OBSERVE_HOLD,
-    RingObservation,
+    RingObservation, RingPick, RingRow,
 };
 use tokio::sync::watch;
 use tracing::info;
@@ -46,6 +46,8 @@ pub struct ActionRingSessionSpec {
     pub language: Option<String>,
     /// How the overlay draws this ring.
     pub look: ActionRingLook,
+    /// The foreground application the layout was chosen for, for the log.
+    pub app: Option<String>,
 }
 
 /// What a control bound to Show Actions Ring did, sent from input dispatch to
@@ -86,8 +88,37 @@ struct Session {
     device_key: String,
     haptic_route: Option<DeviceRoute>,
     actions: BTreeMap<ActionRingSlot, Action>,
-    hovered: Option<ActionRingSlot>,
+    /// A rose's far slots' actions, keyed by the slot they sit beyond.
+    far_actions: BTreeMap<ActionRingSlot, Action>,
+    app: Option<String>,
+    hovered: Option<RingPick>,
     opened_at: Instant,
+}
+
+impl Session {
+    fn holds(&self, pick: RingPick) -> bool {
+        match pick.row {
+            RingRow::Near => self.actions.contains_key(&pick.slot),
+            RingRow::Far => self.far_actions.contains_key(&pick.slot),
+        }
+    }
+
+    /// The foreground application, as the log names it.
+    fn app(&self) -> &str {
+        self.app.as_deref().unwrap_or("unknown")
+    }
+}
+
+/// What the overlay shows for `entry`, and the action it runs.
+fn present(entry: ActionRingEntry) -> (ActionRingPresentation, Action) {
+    let (action, custom_icon, custom_label) = entry.into_parts();
+    let literal = custom_label.is_some();
+    let presentation = ActionRingPresentation {
+        label: custom_label.unwrap_or_else(|| action.label()),
+        literal,
+        icon: custom_icon.unwrap_or_else(|| ActionRingIcon::for_action(&action)),
+    };
+    (presentation, action)
 }
 
 #[derive(Default)]
@@ -148,17 +179,16 @@ impl ActionRingManager {
         let session_id = self.next_session.fetch_add(1, Ordering::Relaxed);
         let mut actions = BTreeMap::new();
         let mut slots = BTreeMap::new();
+        let mut far_actions = BTreeMap::new();
+        let mut far = BTreeMap::new();
         for (slot, entry) in spec.layout.slots {
-            let (action, custom_icon, custom_label) = entry.into_parts();
-            let literal = custom_label.is_some();
-            slots.insert(
-                slot,
-                ActionRingPresentation {
-                    label: custom_label.unwrap_or_else(|| action.label()),
-                    literal,
-                    icon: custom_icon.unwrap_or_else(|| ActionRingIcon::for_action(&action)),
-                },
-            );
+            if let Some(beyond) = entry.far().cloned() {
+                let (presentation, action) = present(beyond);
+                far.insert(slot, presentation);
+                far_actions.insert(slot, action);
+            }
+            let (presentation, action) = present(entry);
+            slots.insert(slot, presentation);
             actions.insert(slot, action);
         }
         let invocation = ActionRingInvocation {
@@ -168,6 +198,7 @@ impl ActionRingManager {
             trigger_released: false,
             release_selects: false,
             look: spec.look,
+            far,
         };
         let mut state = self.state();
         state.active = Some(Session {
@@ -175,6 +206,8 @@ impl ActionRingManager {
             device_key: spec.device_key,
             haptic_route: spec.haptic_route,
             actions,
+            far_actions,
+            app: spec.app,
             hovered: None,
             opened_at: Instant::now(),
         });
@@ -252,12 +285,12 @@ impl ActionRingManager {
         });
     }
 
-    /// Record a changed highlighted slot. Repeated hover reports are ignored so
-    /// one stationary pointer cannot flood the HID++ haptic queue.
+    /// Record a changed highlighted slot or row. Repeated hover reports are
+    /// ignored so one stationary pointer cannot flood the HID++ haptic queue.
     pub fn hover(
         &self,
         session_id: u64,
-        slot: ActionRingSlot,
+        pick: RingPick,
     ) -> Result<Option<ActionRingHover>, ActionRingCommandError> {
         let mut state = self.state();
         // `active_session` expires a stale session, which the overlay must hear
@@ -269,40 +302,49 @@ impl ActionRingManager {
                 return Err(error);
             }
         };
-        if !session.actions.contains_key(&slot) {
+        if !session.holds(pick) {
             return Err(ActionRingCommandError::SlotEmpty);
         }
-        if session.hovered == Some(slot) {
+        if session.hovered == Some(pick) {
             return Ok(None);
         }
-        session.hovered = Some(slot);
+        session.hovered = Some(pick);
         Ok(Some(ActionRingHover {
             haptic_route: session.haptic_route.clone(),
         }))
     }
 
-    /// Consume a session and return the snapshotted action for `slot`.
+    /// Consume a session and return the snapshotted action at `pick`.
+    /// `line` is the rose line's length when a held release ran it, logged
+    /// with the application, slot and row.
     pub fn activate(
         &self,
         session_id: u64,
-        slot: ActionRingSlot,
+        pick: RingPick,
+        line: Option<u16>,
     ) -> Result<ActionRingActivation, ActionRingCommandError> {
         let mut state = self.state();
-        if !state
-            .active_session(session_id)?
-            .actions
-            .contains_key(&slot)
-        {
+        if !state.active_session(session_id)?.holds(pick) {
             return Err(ActionRingCommandError::SlotEmpty);
         }
         let Some(mut session) = state.active.take() else {
             return Err(ActionRingCommandError::SessionNotFound);
         };
         self.publish(&state);
-        let Some(action) = session.actions.remove(&slot) else {
+        let actions = match pick.row {
+            RingRow::Near => &mut session.actions,
+            RingRow::Far => &mut session.far_actions,
+        };
+        let Some(action) = actions.remove(&pick.slot) else {
             return Err(ActionRingCommandError::SlotEmpty);
         };
-        info!(?slot, "Actions Ring ended: ran a slot");
+        info!(
+            app = session.app(),
+            slot = ?pick.slot,
+            row = ?pick.row,
+            line,
+            "Actions Ring ended: ran a slot"
+        );
         Ok(ActionRingActivation {
             device_key: session.device_key,
             action,
@@ -310,16 +352,18 @@ impl ActionRingManager {
         })
     }
 
-    /// Cancel `session_id` if it is still active.
-    pub fn cancel(&self, session_id: u64) {
+    /// Cancel `session_id` if it is still active. `line` is the rose line's
+    /// length when a held release closed it, logged with the application.
+    pub fn cancel(&self, session_id: u64, line: Option<u16>) {
         let mut state = self.state();
-        if state
+        if let Some(session) = state
             .active
-            .as_ref()
-            .is_some_and(|session| session.invocation.session_id == session_id)
+            .take_if(|session| session.invocation.session_id == session_id)
         {
-            state.active = None;
-            info!("Actions Ring ended: closed without running anything");
+            info!(
+                app = session.app(),
+                line, "Actions Ring ended: closed without running anything"
+            );
         }
         self.publish(&state);
     }
@@ -341,6 +385,7 @@ mod tests {
             layout: ActionRingConfig::default().default,
             language: None,
             look: ActionRingLook::Keypad,
+            app: None,
         }
     }
 
@@ -355,6 +400,48 @@ mod tests {
     }
 
     #[test]
+    fn a_far_slot_runs_its_own_action_and_ticks_apart_from_its_slot() {
+        use openlogi_core::binding::RingAction;
+        let manager = ActionRingManager::default();
+        let mut spec = spec();
+        let paste =
+            ActionRingEntry::new(RingAction::new(Action::Paste).expect("valid ring action"));
+        spec.layout.set_far(ActionRingSlot::Top, Some(paste));
+        let invocation = manager.begin(spec);
+        assert_eq!(
+            invocation.far[&ActionRingSlot::Top].label,
+            Action::Paste.label()
+        );
+        assert!(!invocation.far.contains_key(&ActionRingSlot::Right));
+        let id = invocation.session_id;
+        let top = ActionRingSlot::Top;
+        assert!(
+            manager
+                .hover(id, RingPick::near(top))
+                .expect("near")
+                .is_some()
+        );
+        assert!(
+            manager
+                .hover(id, RingPick::far(top))
+                .expect("far")
+                .is_some(),
+            "crossing into the far row ticks again"
+        );
+        assert_eq!(
+            manager
+                .hover(id, RingPick::far(ActionRingSlot::Right))
+                .err(),
+            Some(ActionRingCommandError::SlotEmpty),
+            "no far slot beyond Right"
+        );
+        let activation = manager
+            .activate(id, RingPick::far(top), Some(120))
+            .expect("the far slot runs");
+        assert_eq!(activation.action, Action::Paste);
+    }
+
+    #[test]
     fn invocation_contains_presentation_but_not_execution_payloads() {
         let manager = ActionRingManager::default();
         let mut spec = spec();
@@ -364,6 +451,7 @@ mod tests {
         spec.look = ActionRingLook::Rose {
             lean: 20,
             break_at: Some(400),
+            far_at: 86,
         };
         let invocation = manager.begin(spec);
         assert_eq!(
@@ -380,6 +468,7 @@ mod tests {
             ActionRingLook::Rose {
                 lean: 20,
                 break_at: Some(400),
+                far_at: 86,
             },
             "the overlay draws the ring the config asked for"
         );
@@ -407,7 +496,7 @@ mod tests {
         assert!(!reopened.slots.is_empty());
 
         // A stale Cancel for the dismissed session must not kill the new one.
-        manager.cancel(opened.session_id);
+        manager.cancel(opened.session_id, None);
         assert!(manager.dismiss_active());
     }
 
@@ -429,12 +518,20 @@ mod tests {
         let manager = ActionRingManager::default();
         let invocation = manager.begin(spec());
         let activation = manager
-            .activate(invocation.session_id, ActionRingSlot::Top)
+            .activate(
+                invocation.session_id,
+                RingPick::near(ActionRingSlot::Top),
+                None,
+            )
             .expect("a live session must activate its top slot");
         assert_eq!(activation.device_key, "mouse-a");
         assert_eq!(activation.action, Action::Cut);
         assert!(matches!(
-            manager.activate(invocation.session_id, ActionRingSlot::Top),
+            manager.activate(
+                invocation.session_id,
+                RingPick::near(ActionRingSlot::Top),
+                None
+            ),
             Err(ActionRingCommandError::SessionNotFound)
         ));
     }
@@ -486,11 +583,11 @@ mod tests {
         let invocation = manager.begin(spec());
         assert!(
             manager
-                .hover(invocation.session_id, ActionRingSlot::Top)
+                .hover(invocation.session_id, RingPick::near(ActionRingSlot::Top))
                 .is_ok_and(|hover| hover.is_some())
         );
         assert_eq!(
-            manager.hover(invocation.session_id, ActionRingSlot::Top),
+            manager.hover(invocation.session_id, RingPick::near(ActionRingSlot::Top)),
             Ok(None)
         );
     }
@@ -499,7 +596,7 @@ mod tests {
     async fn cancellation_stops_the_ring_being_shown() {
         let manager = ActionRingManager::default();
         let invocation = manager.begin(spec());
-        manager.cancel(invocation.session_id);
+        manager.cancel(invocation.session_id, None);
         assert_eq!(manager.observe(0).await.invocation, None);
     }
 
@@ -509,11 +606,11 @@ mod tests {
         let first = manager.begin(spec());
         let second = manager.begin(spec());
         assert!(matches!(
-            manager.activate(first.session_id, ActionRingSlot::Top),
+            manager.activate(first.session_id, RingPick::near(ActionRingSlot::Top), None),
             Err(ActionRingCommandError::SessionNotFound)
         ));
         manager
-            .activate(second.session_id, ActionRingSlot::Top)
+            .activate(second.session_id, RingPick::near(ActionRingSlot::Top), None)
             .expect("the replacement session must still be activatable");
     }
 
@@ -541,7 +638,11 @@ mod tests {
         drop(state);
 
         assert!(matches!(
-            manager.activate(invocation.session_id, ActionRingSlot::Top),
+            manager.activate(
+                invocation.session_id,
+                RingPick::near(ActionRingSlot::Top),
+                None
+            ),
             Err(ActionRingCommandError::SessionNotFound)
         ));
     }

@@ -161,6 +161,29 @@ pub struct ActionRingEntry {
     icon: Option<ActionRingIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    /// A rose ring's second action for this direction, its far slot: a throw
+    /// past `far_at` runs it, a shorter lean runs this slot. One level only;
+    /// a far slot holding its own `far` is rejected. The keypad ignores it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "far_without_far"
+    )]
+    far: Option<Box<ActionRingEntry>>,
+}
+
+/// A far slot is the end of its direction: it may not hold a `far` of its own.
+fn far_without_far<'de, D>(deserializer: D) -> Result<Option<Box<ActionRingEntry>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let far = ActionRingEntry::deserialize(deserializer)?;
+    if far.far.is_some() {
+        return Err(serde::de::Error::custom(
+            "a far slot cannot hold a far slot of its own",
+        ));
+    }
+    Ok(Some(Box::new(far)))
 }
 
 impl ActionRingEntry {
@@ -171,6 +194,7 @@ impl ActionRingEntry {
             action,
             icon: None,
             label: None,
+            far: None,
         }
     }
 
@@ -194,8 +218,15 @@ impl ActionRingEntry {
         self.label.as_deref()
     }
 
+    /// The far slot beyond this one on a rose ring, if it has one.
+    #[must_use]
+    pub fn far(&self) -> Option<&Self> {
+        self.far.as_deref()
+    }
+
     /// Consume the entry into its executable action and presentation
-    /// overrides (icon, label).
+    /// overrides (icon, label). The far slot, if any, is dropped: read it
+    /// with [`Self::far`] first.
     #[must_use]
     pub fn into_parts(self) -> (Action, Option<ActionRingIcon>, Option<String>) {
         (self.action.into_action(), self.icon, self.label)
@@ -249,6 +280,17 @@ impl ActionRingLayout {
     pub fn set_label(&mut self, slot: ActionRingSlot, label: Option<String>) {
         if let Some(entry) = self.slots.get_mut(&slot) {
             entry.set_label(label);
+        }
+    }
+
+    /// Set or clear the far slot beyond a populated slot. Empty slots remain
+    /// empty, and a far slot never keeps a far slot of its own.
+    pub fn set_far(&mut self, slot: ActionRingSlot, far: Option<ActionRingEntry>) {
+        if let Some(entry) = self.slots.get_mut(&slot) {
+            entry.far = far.map(|mut far| {
+                far.far = None;
+                Box::new(far)
+            });
         }
     }
 }
@@ -319,9 +361,17 @@ pub const DEFAULT_ROSE_BREAK_AT: u16 = 340;
 /// line would break before the pointer cleared the disc's wedges.
 pub const ROSE_BREAK_AT_MIN: u16 = 80;
 
+/// Default `far_at`: past this many points from the press point, a rose
+/// slot's far slot arms instead of the slot itself.
+pub const DEFAULT_ROSE_FAR_AT: u16 = 86;
+
+/// The shortest `far_at` a configured one is held to: shorter, and a far
+/// slot would arm before its own slot had room to.
+pub const ROSE_FAR_AT_MIN: u16 = 40;
+
 /// What the overlay draws for one ring session: the style, and for a rose,
-/// its arm and break distances. Resolved by [`ActionRingConfig::look`], the
-/// one place a configured `lean` or `break_at` is clamped.
+/// its arm, far and break distances. Resolved by [`ActionRingConfig::look`],
+/// the one place a configured `lean`, `break_at` or `far_at` is clamped.
 ///
 /// Rides the agent-to-overlay wire inside the invocation: append-only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -336,6 +386,10 @@ pub enum ActionRingLook {
         /// Points from the press point past which the line breaks, at least
         /// [`ROSE_BREAK_AT_MIN`]; `None`, it never breaks. Appended.
         break_at: Option<u16>,
+        /// Points from the press point past which a slot's far slot arms, at
+        /// least [`ROSE_FAR_AT_MIN`]. Unused by a ring with no far slots.
+        /// Appended.
+        far_at: u16,
     },
 }
 
@@ -362,6 +416,11 @@ pub struct ActionRingConfig {
         skip_serializing_if = "is_default_break_at"
     )]
     pub break_at: u16,
+    /// How far, in points from the press point, a rose's line reaches before
+    /// a slot's far slot arms instead of the slot. Ignored by the keypad and
+    /// by slots without a far slot.
+    #[serde(default = "default_far_at", skip_serializing_if = "is_default_far_at")]
+    pub far_at: u16,
     /// Layout used when the foreground application has no override.
     #[serde(default)]
     pub default: ActionRingLayout,
@@ -378,6 +437,7 @@ impl Default for ActionRingConfig {
             style: ActionRingStyle::default(),
             lean: DEFAULT_ROSE_LEAN,
             break_at: DEFAULT_ROSE_BREAK_AT,
+            far_at: DEFAULT_ROSE_FAR_AT,
             default: ActionRingLayout::default(),
             per_app: BTreeMap::new(),
         }
@@ -401,8 +461,9 @@ impl ActionRingConfig {
             .unwrap_or_else(|| self.default.clone())
     }
 
-    /// What the overlay should draw, with `lean` held to [`ROSE_LEAN_RANGE`]
-    /// and a nonzero `break_at` to at least [`ROSE_BREAK_AT_MIN`].
+    /// What the overlay should draw, with `lean` held to [`ROSE_LEAN_RANGE`],
+    /// a nonzero `break_at` to at least [`ROSE_BREAK_AT_MIN`], and `far_at`
+    /// to at least [`ROSE_FAR_AT_MIN`].
     #[must_use]
     pub fn look(&self) -> ActionRingLook {
         match self.style {
@@ -412,6 +473,7 @@ impl ActionRingConfig {
                     .lean
                     .clamp(*ROSE_LEAN_RANGE.start(), *ROSE_LEAN_RANGE.end()),
                 break_at: (self.break_at != 0).then(|| self.break_at.max(ROSE_BREAK_AT_MIN)),
+                far_at: self.far_at.max(ROSE_FAR_AT_MIN),
             },
         }
     }
@@ -443,6 +505,18 @@ const fn default_break_at() -> u16 {
 )]
 const fn is_default_break_at(break_at: &u16) -> bool {
     *break_at == DEFAULT_ROSE_BREAK_AT
+}
+
+const fn default_far_at() -> u16 {
+    DEFAULT_ROSE_FAR_AT
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_default_far_at(far_at: &u16) -> bool {
+    *far_at == DEFAULT_ROSE_FAR_AT
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
