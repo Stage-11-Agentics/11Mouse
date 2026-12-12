@@ -7,23 +7,40 @@
 //! held (a hovered slot then draws pressed), `OPENLOGI_RING_PREVIEW_APPEARANCE`
 //! `light` or `dark` overrides the system appearance, and
 //! `OPENLOGI_RING_PREVIEW_AT=x,y` moves the window.
+//!
+//! `OPENLOGI_RING_PREVIEW_ROSE=1` draws the rose instead, in a
+//! window of `OPENLOGI_RING_PREVIEW_SIZE=w,h` that stands in for the display,
+//! pressed at `OPENLOGI_RING_PREVIEW_PRESS=x,y` within it, with the pointer at
+//! `OPENLOGI_RING_PREVIEW_POINTER=dx,dy` from the press point (the line and
+//! the slot it arms). `OPENLOGI_RING_PREVIEW_CLICK=1` draws the rose left
+//! open for a click instead, with the hovered wedge lit.
+//!
+//! `OPENLOGI_RING_PREVIEW_PNG=<path>` never shows the window: it draws one
+//! frame offscreen, writes it to `<path>` with its alpha (just the ring's own
+//! pixels, nothing behind it), and quits. No screen-recording access needed.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use anyhow::Result;
 use gpui::{AppContext as _, Bounds, Size, WindowBounds, WindowOptions, point, px};
-use openlogi_core::binding::{Action, ActionRingIcon, ActionRingSlot};
+use openlogi_core::binding::{Action, ActionRingIcon, ActionRingLook, ActionRingSlot};
 use openlogi_ipc::{ActionRingInvocation, ActionRingPresentation};
 use tokio::sync::mpsc;
 
-use crate::ring::{RingView, WINDOW_SIZE, ring_window_options};
+use crate::ring::{RingView, RoseFrame, WINDOW_SIZE, ring_window_options};
+use crate::rose::Rose;
 use crate::session::ClickAwaySession;
 
 fn slot_named(name: &str) -> Option<ActionRingSlot> {
     ActionRingSlot::ALL
         .into_iter()
         .find(|slot| format!("{slot:?}").eq_ignore_ascii_case(name))
+}
+
+fn pair(name: &str) -> Option<(f32, f32)> {
+    let value = std::env::var(name).ok()?;
+    let (x, y) = value.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
 fn stock(action: &Action) -> ActionRingPresentation {
@@ -73,7 +90,39 @@ fn sample(which: &str) -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
     slots
 }
 
-pub(crate) fn run(which: String) -> Result<()> {
+/// Draw `window` once, offscreen, write the frame to `path`, and quit. Waits a
+/// moment first so slot images (loaded off the main thread) are in the frame.
+fn write_png(window: gpui::AnyWindowHandle, path: String, cx: &mut gpui::App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(400))
+            .await;
+        for _ in 0..2 {
+            let _ = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(150))
+                .await;
+        }
+        let written = window.update(cx, |_, window, cx| {
+            let frame = window.draw(cx);
+            let image = window.render_to_image();
+            frame.clear(cx);
+            image
+        });
+        match written {
+            Ok(Ok(image)) => match image.save(&path) {
+                Ok(()) => eprintln!("wrote {path}"),
+                Err(error) => eprintln!("could not write {path}: {error}"),
+            },
+            Ok(Err(error)) => eprintln!("could not render the preview: {error}"),
+            Err(error) => eprintln!("the preview window is gone: {error}"),
+        }
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+pub(crate) fn run(which: &str) {
     let hover = std::env::var("OPENLOGI_RING_PREVIEW_HOVER").unwrap_or_default();
     let empty = std::env::var("OPENLOGI_RING_PREVIEW_EMPTY").unwrap_or_default();
     let at = std::env::var("OPENLOGI_RING_PREVIEW_AT").unwrap_or_default();
@@ -88,16 +137,38 @@ pub(crate) fn run(which: String) -> Result<()> {
         .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))
         .unwrap_or((40.0_f32, 80.0_f32));
 
-    let mut slots = sample(&which);
+    let mut slots = sample(which);
     if let Some(slot) = slot_named(&empty) {
         slots.remove(&slot);
     }
+    let rose = std::env::var("OPENLOGI_RING_PREVIEW_ROSE").is_ok_and(|value| value == "1");
+    let click = std::env::var("OPENLOGI_RING_PREVIEW_CLICK").is_ok_and(|value| value == "1");
+    let (width, height) = if rose {
+        pair("OPENLOGI_RING_PREVIEW_SIZE").unwrap_or((560.0, 380.0))
+    } else {
+        (WINDOW_SIZE, WINDOW_SIZE)
+    };
+    let rose = rose.then(|| RoseFrame {
+        rose: Rose::new(openlogi_core::binding::DEFAULT_ROSE_LEAN),
+        display_origin: (f64::from(x), f64::from(y)),
+        display_size: (width, height),
+        press: pair("OPENLOGI_RING_PREVIEW_PRESS").unwrap_or((150.0, 150.0)),
+        window_at: (0.0, 0.0),
+        tracing: true,
+    });
+    let pointer = pair("OPENLOGI_RING_PREVIEW_POINTER");
+    let png = std::env::var("OPENLOGI_RING_PREVIEW_PNG")
+        .ok()
+        .filter(|path| !path.is_empty());
     let invocation = ActionRingInvocation {
         session_id: 1,
         slots,
         language: None,
         trigger_released: false,
         release_selects: false,
+        look: rose.map_or(ActionRingLook::Keypad, |_| ActionRingLook::Rose {
+            lean: openlogi_core::binding::DEFAULT_ROSE_LEAN,
+        }),
     };
 
     let app = gpui_platform::application().with_assets(openlogi_ui::action_icons::ActionIcons);
@@ -106,18 +177,25 @@ pub(crate) fn run(which: String) -> Result<()> {
         let (commands, receiver) = mpsc::unbounded_channel();
         std::mem::forget(receiver);
         let live = Arc::new(ClickAwaySession::new());
-        let bounds = Bounds::new(
-            point(px(x), px(y)),
-            Size::new(px(WINDOW_SIZE), px(WINDOW_SIZE)),
-        );
+        let bounds = Bounds::new(point(px(x), px(y)), Size::new(px(width), px(height)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id: cx.primary_display().map(|display| display.id()),
+            show: png.is_none(),
             ..ring_window_options()
         };
         let opened = cx.open_window(options, |_, cx| {
             cx.new(|_| {
                 let mut view = RingView::new(invocation, commands, &live);
+                if let Some(frame) = rose {
+                    view = view.rose(Some(frame));
+                    if let Some(offset) = pointer {
+                        view = view.preview_pointer(offset);
+                    }
+                    if click {
+                        view = view.preview_rose_click(slot_named(&hover));
+                    }
+                }
                 if held {
                     view = view.preview_held();
                 }
@@ -131,9 +209,10 @@ pub(crate) fn run(which: String) -> Result<()> {
                 }
             })
         });
-        if opened.is_ok() {
-            crate::platform::configure_windows();
+        match (opened, png) {
+            (Ok(handle), Some(path)) => write_png(handle.into(), path, cx),
+            (Ok(_), None) => crate::platform::configure_windows(),
+            (Err(error), _) => eprintln!("could not open the preview window: {error}"),
         }
     });
-    Ok(())
 }

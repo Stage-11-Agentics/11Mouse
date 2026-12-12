@@ -37,7 +37,9 @@ embed-resource = "3.0.9"
 # (its bounds are display-relative). C FFI, so core-graphics.
 core-graphics = { workspace = true }
 objc2 = { workspace = true }
-objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", "NSWindow", "NSEvent", "block2"] }
+objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", "NSWindow", "NSView", "NSEvent", "block2"] }
+# The NSView behind a GPUI window, to reach its NSWindow.
+raw-window-handle = "0.6"
 # NSEvent global-monitor handlers are ObjC blocks (click-away dismissal).
 block2 = { workspace = true }
 
@@ -52,4 +54,6 @@ workspace = true
 # Development only: `OPENLOGI_RING_PREVIEW=default|c11` opens a static sample
 # ring at a fixed spot (no agent, no IPC) so the look can be screenshotted.
 # Release builds leave it off, so the shipped binary carries none of it.
-ring-preview = []
+# The preview can draw a frame offscreen to a PNG, which needs GPUI's
+# render-to-image (behind its test-support feature) — preview builds only.
+ring-preview = ["gpui_platform/test-support"]

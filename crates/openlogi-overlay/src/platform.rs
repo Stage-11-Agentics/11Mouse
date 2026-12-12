@@ -37,6 +37,49 @@ pub fn configure_windows() {
     }
 }
 
+/// The native window behind a GPUI window.
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "an AppKit window handle carries its NSView as a raw pointer"
+)]
+fn ns_window(window: &gpui::Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    // GPUI's own `window_handle()` returns its handle type, so name the trait.
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: an AppKit handle's `ns_view` is the content view GPUI created
+    // for this window. It stays alive while the window is borrowed, and the
+    // reference does not outlive this call: only the retained NSWindow does.
+    let view: &NSView = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+    view.window()
+}
+
+/// Let every mouse event through the ring's window to whatever is under it.
+/// A rose covers the whole display while its trigger is held, so its line can
+/// reach the pointer anywhere, and must not take a single click there.
+/// Returns whether the window could be reached; a window that would take the
+/// display's clicks must not be shown.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub(crate) fn let_clicks_through(window: &gpui::Window) -> bool {
+    ns_window(window)
+        .map(|native| native.setIgnoresMouseEvents(true))
+        .is_some()
+}
+
+/// Away from macOS the rose never covers a display (placement falls back to
+/// the keypad), so there is nothing to let through.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[must_use]
+pub(crate) const fn let_clicks_through(_window: &gpui::Window) -> bool {
+    true
+}
+
 /// No native application policy is required away from macOS.
 #[cfg(not(target_os = "macos"))]
 pub fn configure_application() {}

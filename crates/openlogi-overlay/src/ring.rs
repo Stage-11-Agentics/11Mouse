@@ -30,6 +30,11 @@ use tokio::sync::mpsc;
 use crate::ipc::OverlayCommand;
 use crate::session::{ClickAwaySession, ShowingRing};
 
+mod rose;
+
+pub(crate) use rose::RoseFrame;
+use rose::RoseState;
+
 /// Room for the floating shadow between the sheet and the window edge. The
 /// keypad is centred on the cursor, so the centre (cancel) cell is where the
 /// pointer lands.
@@ -217,6 +222,8 @@ pub(crate) struct RingView {
     armed: Option<ActionRingSlot>,
     /// Drawn in light or dark, read from the window on every render.
     palette: Palette,
+    /// Set when this ring is drawn as a rose; the keypad otherwise.
+    rose: Option<RoseState>,
     /// Preview builds only: an appearance that overrides the window's.
     #[cfg(feature = "ring-preview")]
     preview_appearance: Option<WindowAppearance>,
@@ -244,6 +251,7 @@ impl RingView {
             held: false,
             armed: None,
             palette: Palette::dark(),
+            rose: None,
             #[cfg(feature = "ring-preview")]
             preview_appearance: None,
             hold_timer: None,
@@ -254,6 +262,7 @@ impl RingView {
     /// [`HOLD_SHOW`]. A release before then is a tap, and the ring opens
     /// straight into its click state.
     pub(crate) fn watch_hold(mut self, cx: &mut Context<Self>) -> Self {
+        self.follow_pointer(cx);
         if self.trigger_down {
             self.hold_timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(HOLD_SHOW).await;
@@ -311,8 +320,9 @@ impl RingView {
     }
 
     /// The slot a release would run now: only while the ring shows as held.
+    /// A rose arms by its own rule ([`rose`]), so this is the keypad's.
     fn armed_slot(&self) -> Option<ActionRingSlot> {
-        if !self.held {
+        if !self.held || self.rose.is_some() {
             return None;
         }
         // The preview has no live cursor, so its hovered slot stands in.
@@ -358,25 +368,40 @@ impl RingView {
     /// the slot under the pointer and close, exactly as a click on it would.
     /// Otherwise, or released over the centre, a gap or an empty cell, the
     /// ring drops its held state and stays open for a click.
+    ///
+    /// Returns true when a rose stays open for a click: its display-wide
+    /// window lets every click through, so the caller moves the view into a
+    /// click window of the rose's own size.
+    #[must_use]
     pub(crate) fn release_trigger(
         &mut self,
         selects: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         self.trigger_down = false;
         self.held = false;
         self.armed = None;
         self.hold_timer.take();
         cx.notify();
-        let Some(slot) = selects.then(|| self.release_target()).flatten() else {
-            return;
+        let target = if self.rose.is_some() {
+            let target = self.rose_release_target();
+            if !selects || target.is_none() {
+                return self.rose_open_for_click();
+            }
+            target
+        } else {
+            selects.then(|| self.release_target()).flatten()
+        };
+        let Some(slot) = target else {
+            return false;
         };
         let _ = self.commands.send(OverlayCommand::Activate {
             session_id: self.invocation.session_id,
             slot,
         });
         window.remove_window();
+        false
     }
 
     /// The ring session this view is showing.
@@ -596,6 +621,9 @@ impl Render for RingView {
         #[cfg(feature = "ring-preview")]
         let appearance = self.preview_appearance.unwrap_or(appearance);
         self.palette = Palette::for_appearance(appearance);
+        if let Some(rose) = self.render_rose(cx) {
+            return rose.into_any_element();
+        }
         let palette = self.palette;
         let session_id = self.invocation.session_id;
         let root_commands = self.commands.clone();
@@ -672,6 +700,7 @@ impl Render for RingView {
                 let _ = root_commands.send(OverlayCommand::Cancel { session_id });
                 window.remove_window();
             })
+            .into_any_element()
     }
 }
 

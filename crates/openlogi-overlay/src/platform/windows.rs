@@ -34,6 +34,57 @@ impl RingPlacement {
         None
     }
 
+    /// The rose needs a display-wide, click-through window, which is not
+    /// wired on Windows: the ring stays the keypad there.
+    #[must_use]
+    #[cfg_attr(
+        not(target_os = "windows"),
+        expect(
+            dead_code,
+            reason = "only the Windows build calls it; tests compile it elsewhere"
+        )
+    )]
+    pub(crate) const fn for_look(
+        self,
+        _look: openlogi_core::binding::ActionRingLook,
+        _tracing: bool,
+    ) -> Self {
+        self
+    }
+
+    /// Never a rose on Windows, so never a rose's click window; see
+    /// [`Self::for_look`].
+    #[expect(
+        clippy::unused_self,
+        reason = "matches the other platforms' placement API"
+    )]
+    #[cfg_attr(
+        not(target_os = "windows"),
+        expect(
+            dead_code,
+            reason = "only the Windows build calls it; tests compile it elsewhere"
+        )
+    )]
+    pub(crate) const fn for_click(&self) -> Option<Self> {
+        None
+    }
+
+    /// Never a rose on Windows; see [`Self::for_look`].
+    #[expect(
+        clippy::unused_self,
+        reason = "matches the other platforms' placement API"
+    )]
+    #[cfg_attr(
+        not(target_os = "windows"),
+        expect(
+            dead_code,
+            reason = "only the Windows build calls it; tests compile it elsewhere"
+        )
+    )]
+    pub(crate) const fn rose_frame(&self) -> Option<crate::ring::RoseFrame> {
+        None
+    }
+
     pub(crate) fn window_options(&self) -> WindowOptions {
         WindowOptions {
             display_id: Some(self.display_id),

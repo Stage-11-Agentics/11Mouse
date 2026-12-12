@@ -1,8 +1,10 @@
 //! GPUI placement on macOS and Linux.
 
 use gpui::{Bounds, DisplayId, Pixels, Point, Size, WindowBounds, WindowOptions, point, px};
+use openlogi_core::binding::ActionRingLook;
 
-use crate::ring::{WINDOW_SIZE, clamp_window_origin, ring_window_options};
+use crate::ring::{RoseFrame, WINDOW_SIZE, clamp_window_origin, ring_window_options};
+use crate::rose::{Pt, Rect, Rose, window_on_display};
 
 /// Captured placement for one invocation, before its window is opened.
 pub(crate) struct RingPlacement {
@@ -11,6 +13,20 @@ pub(crate) struct RingPlacement {
     /// Global top-left of the window in the cursor's coordinate space, when the
     /// native display lookup succeeded.
     global_origin: Option<(f64, f64)>,
+    /// The cursor's display and the cursor on it, when the native lookup
+    /// succeeded: what a rose needs to cover the display and draw its line.
+    native: Option<NativeDisplay>,
+    /// Set when this ring is drawn as a rose.
+    rose: Option<RoseFrame>,
+}
+
+#[derive(Clone, Copy)]
+struct NativeDisplay {
+    /// Global top-left of the display.
+    origin: (f64, f64),
+    size: Pt,
+    /// The cursor, display-local.
+    cursor: Pt,
 }
 
 impl RingPlacement {
@@ -31,6 +47,17 @@ impl RingPlacement {
             .as_ref()
             .and_then(|cursor| super::display_containing(cursor.x, cursor.y));
         let display_origin = native_display.as_ref().map(|display| display.origin);
+        let native = cursor
+            .as_ref()
+            .zip(native_display.as_ref())
+            .map(|(cursor, display)| NativeDisplay {
+                origin: display.origin,
+                size: (display.size.0 as f32, display.size.1 as f32),
+                cursor: (
+                    (cursor.x - display.origin.0) as f32,
+                    (cursor.y - display.origin.1) as f32,
+                ),
+            });
         let (display_id, center, display_bounds) =
             if let (Some(cursor), Some(display)) = (&cursor, native_display) {
                 (
@@ -76,7 +103,74 @@ impl RingPlacement {
             bounds: Bounds::new(origin, size),
             display_id,
             global_origin,
+            native,
+            rose: None,
         })
+    }
+
+    /// Re-shape the placement for `look`. A rose whose trigger is still down
+    /// (`tracing`) covers the cursor's whole display; one already released
+    /// covers just the rose. Without a native display the ring stays the
+    /// keypad, because a rose needs to know the display it draws its line on.
+    #[must_use]
+    pub(crate) fn for_look(self, look: ActionRingLook, tracing: bool) -> Self {
+        match look {
+            ActionRingLook::Rose { lean } => self.for_rose(Rose::new(lean), tracing),
+            ActionRingLook::Keypad => self,
+        }
+    }
+
+    /// Where a tracing rose's click window goes once its trigger comes up
+    /// with nothing armed: the window a tap would have opened, on the same
+    /// display and around the same press point. `None` for anything else.
+    #[must_use]
+    pub(crate) fn for_click(&self) -> Option<Self> {
+        let rose = self.rose.filter(|rose| rose.tracing)?;
+        let keypad = Self {
+            display_id: self.display_id,
+            bounds: self.bounds,
+            global_origin: self.global_origin,
+            native: self.native,
+            rose: None,
+        };
+        Some(keypad.for_rose(rose.rose, false))
+    }
+
+    fn for_rose(mut self, rose: Rose, tracing: bool) -> Self {
+        let Some(native) = self.native else {
+            return self;
+        };
+        let window = if tracing {
+            Rect::new(0.0, 0.0, native.size.0, native.size.1)
+        } else {
+            window_on_display(
+                Rose::click_window(),
+                Rose::centre_on(native.cursor, native.size),
+                native.size,
+            )
+        };
+        self.bounds = Bounds::new(
+            point(px(window.left), px(window.top)),
+            Size::new(px(window.width), px(window.height)),
+        );
+        self.global_origin = Some((
+            native.origin.0 + f64::from(window.left),
+            native.origin.1 + f64::from(window.top),
+        ));
+        self.rose = Some(RoseFrame {
+            rose,
+            display_origin: native.origin,
+            display_size: native.size,
+            press: native.cursor,
+            window_at: (window.left, window.top),
+            tracing,
+        });
+        self
+    }
+
+    /// What a rose needs to draw itself, when this ring is one.
+    pub(crate) const fn rose_frame(&self) -> Option<RoseFrame> {
+        self.rose
     }
 
     /// Global top-left of the ring window, in the coordinate space of
@@ -93,13 +187,13 @@ impl RingPlacement {
         }
     }
 
-    #[expect(
-        clippy::unnecessary_wraps,
-        clippy::unused_self,
-        reason = "the Windows implementation consumes the captured geometry and can fail"
-    )]
-    pub(crate) fn show(self, _window: &mut gpui::Window) -> anyhow::Result<()> {
+    pub(crate) fn show(self, window: &mut gpui::Window) -> anyhow::Result<()> {
         super::configure_windows();
+        // A display-wide window that took clicks would swallow the first one
+        // anywhere on the display: refuse to show it instead.
+        if self.rose.is_some_and(|rose| rose.tracing) && !super::let_clicks_through(window) {
+            anyhow::bail!("could not let clicks through the rose's display-wide window");
+        }
         Ok(())
     }
 }
