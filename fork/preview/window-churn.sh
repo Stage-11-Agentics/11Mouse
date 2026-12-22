@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run the window_churn example and count the GPUI views and Metal layers its
 # closed windows left behind. Usage: window-churn.sh <binary> [rounds]
-# A healthy build prints GPUIView=0 CAMetalLayer=0.
+# A healthy build prints GPUIView=1 CAMetalLayer=1 at any round count: the one survivor is the
+# last window, still tearing down. A leaking build prints one of each per round.
 set -euo pipefail
 BIN="$1"
 ROUNDS="${2:-20}"
