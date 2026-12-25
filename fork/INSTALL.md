@@ -353,7 +353,7 @@ screen-recording access and shows nothing on screen:
 ```sh
 fork/preview/render.sh keypad out.png dark TopRight held
 fork/preview/render.sh rose out.png light 60,-60 held
-FAR=1 fork/preview/render.sh rose out.png dark 75,75 held
+FAR=1 fork/preview/render.sh rose out.png dark 75,-75 held
 ```
 
 The header of the script lists every argument. Slot images come from the

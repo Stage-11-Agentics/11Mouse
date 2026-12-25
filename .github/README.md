@@ -10,14 +10,14 @@
     <th>alternate: the keypad</th>
   </tr>
   <tr>
-    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="250" alt="Before: upstream's ring, round slots on a dark disc"></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="250" alt="After: the fork's rose ring, eight wedges around the press point, a line arming the top-right wedge"></picture></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="250" alt="After: the fork's keypad ring, square cells with a readout, the top-right cell bracketed"></picture></td>
+    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="250" alt="Before: upstream's ring, round slots on a dark disc, New Tab selected"></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="250" alt="After: the fork's rose ring, eight wedges around the press point, a line arming New Tab at the top right"></picture></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="250" alt="After: the fork's keypad ring, square cells with a readout, New Tab bracketed at the top right"></picture></td>
   </tr>
 </table>
 </div>
 
-<p align="center"><sub><i>the same eight slots three ways, scaled to match. on screen, the rose is half as wide as upstream's ring.</i></sub></p>
+<p align="center"><sub><i>the same eight browser actions three ways, scaled to match. on screen, the rose is half as wide as upstream's ring.</i></sub></p>
 
 ---
 
@@ -243,9 +243,9 @@ change with them.
 a wedge can carry a second action, a far slot, drawn in a band outside the
 disc. a short lean runs the slot; a throw past 86 pt runs the far one.
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-far-dark.png"><img src="/fork/screenshots/rose-far-light.png" width="238" alt="The rose with three far slots outside the disc, the bottom-right far slot armed, and a mouse icon with its right button held"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-far-dark.png"><img src="/fork/screenshots/rose-far-light.png" width="238" alt="The rose with three far slots outside the disc, New window armed beyond New Tab, and a mouse icon with its right button held"></picture></p>
 
-<p align="center"><sub><i>experimental: three far slots, the bottom-right one armed.</i></sub></p>
+<p align="center"><sub><i>experimental: a short lean opens a new tab, a longer throw opens a new window.</i></sub></p>
 
 ## double press.
 

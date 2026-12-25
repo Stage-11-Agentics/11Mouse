@@ -9,10 +9,10 @@
 # keypad: the hover slot (TopRight, Bottom, ...) draws bracketed, and pressed when held.
 # rose:   dx,dy puts the pointer that far from the press point, in points, which draws the line
 #         and arms a slot; "-" leaves it on the press point. "click" draws the rose left open
-#         for a click, with the hover slot lit; a name ending in "+" (BottomRight+) is that
+#         for a click, with the hover slot lit; a name ending in "+" (TopRight+) is that
 #         slot's far slot.
 # Environment:
-#   SAMPLE=default|c11  which sample ring to draw (default: c11)
+#   SAMPLE=default|c11  which sample ring to draw (default: browser actions)
 #   FAR=1               give the rose a sample far row
 #   VIA=dx,dy           a point the rose's pointer passed first (a hold that left the hub)
 #   SIZE=w,h PRESS=x,y  the rose's canvas and its press point within it (560,380 and 150,150)
@@ -38,7 +38,7 @@ case "$SHAPE" in
     HOVER="${6:-}" ;;
   *) echo "first argument is keypad or rose"; exit 1 ;;
 esac
-OPENLOGI_RING_PREVIEW="${SAMPLE:-c11}" OPENLOGI_RING_PREVIEW_ROSE="$ROSE" \
+OPENLOGI_RING_PREVIEW="${SAMPLE:-default}" OPENLOGI_RING_PREVIEW_ROSE="$ROSE" \
   OPENLOGI_RING_PREVIEW_POINTER="$POINTER" OPENLOGI_RING_PREVIEW_VIA="${VIA:-}" \
   OPENLOGI_RING_PREVIEW_HELD="$HELD" OPENLOGI_RING_PREVIEW_CLICK="$CLICK" \
   OPENLOGI_RING_PREVIEW_HOVER="$HOVER" OPENLOGI_RING_PREVIEW_APPEARANCE="$APPEARANCE" \

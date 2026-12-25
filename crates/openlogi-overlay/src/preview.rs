@@ -1,6 +1,7 @@
 //! Development-only static ring for screenshots (`--features ring-preview`).
 //!
-//! `OPENLOGI_RING_PREVIEW=default|c11` opens one sample ring at a fixed spot on
+//! `OPENLOGI_RING_PREVIEW=default|c11` opens one sample ring (`default` holds
+//! everyday browser actions) at a fixed spot on
 //! the primary display, with no agent and no IPC. `OPENLOGI_RING_PREVIEW_HOVER`
 //! names a slot (or `Center`) to draw as hovered, `OPENLOGI_RING_PREVIEW_EMPTY`
 //! a slot to leave empty, `OPENLOGI_RING_PREVIEW_HELD=1` draws the trigger as
@@ -16,8 +17,9 @@
 //! way when set (a hold that left the hub). `OPENLOGI_RING_PREVIEW_CLICK=1` draws the rose left
 //! open for a click instead, with the hovered wedge lit; a hover name ending
 //! in `+` (`BottomRight+`) names that slot's far slot.
-//! `OPENLOGI_RING_PREVIEW_FAR=1` gives the rose c11's far row: Workspace up
-//! beyond TopLeft, Workspace down beyond BottomLeft, Return beyond BottomRight.
+//! `OPENLOGI_RING_PREVIEW_FAR=1` gives the rose the sample's far row. The
+//! default sample's: New window beyond New Tab (TopRight), Close window beyond
+//! Close Tab (BottomLeft), History beyond Browser Back (TopLeft).
 //!
 //! `OPENLOGI_RING_PREVIEW_PNG=<path>` never shows the window: it draws one
 //! frame offscreen, writes it to `<path>` with its alpha (just the ring's own
@@ -52,9 +54,16 @@ fn pick_named(name: &str) -> Option<RingPick> {
     }
 }
 
-/// c11's far row, as Follow-up 6 sets it.
-fn far_row() -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
+/// The sample's far row: each far slot is a bigger form of the slot before it.
+fn far_row(which: &str) -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
     use ActionRingSlot as S;
+    if which != "c11" {
+        return BTreeMap::from([
+            (S::TopRight, custom("New window", ActionRingIcon::Layers)),
+            (S::BottomLeft, custom("Close window", ActionRingIcon::Ban)),
+            (S::TopLeft, custom("History", ActionRingIcon::Book)),
+        ]);
+    }
     BTreeMap::from([
         (S::TopLeft, custom("Workspace ↑", ActionRingIcon::ArrowUp)),
         (
@@ -65,7 +74,7 @@ fn far_row() -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
     ])
 }
 
-/// The rose at the stock distances, with c11's far row when `far`.
+/// The rose at the stock distances, with room for a far row when `far`.
 fn stock_rose(far: bool) -> Rose {
     let rose = Rose::new(DEFAULT_ROSE_LEAN, Some(DEFAULT_ROSE_BREAK_AT));
     if far {
@@ -116,14 +125,15 @@ fn sample(which: &str) -> BTreeMap<ActionRingSlot, ActionRingPresentation> {
         slots.insert(S::Left, custom("Tab left", ActionRingIcon::PreviousTab));
         slots.insert(S::TopLeft, custom("New agent", ActionRingIcon::Terminal));
     } else {
-        slots.insert(S::Top, stock(&Action::NewTab));
-        slots.insert(S::TopRight, custom("MouthKeys", ActionRingIcon::Keyboard));
-        slots.insert(S::Right, stock(&Action::NextTrack));
+        // Each pair sits on opposite sides of the ring.
+        slots.insert(S::TopRight, stock(&Action::NewTab));
+        slots.insert(S::BottomLeft, stock(&Action::CloseTab));
+        slots.insert(S::Left, stock(&Action::PrevTab));
+        slots.insert(S::Right, stock(&Action::NextTab));
+        slots.insert(S::TopLeft, stock(&Action::BrowserBack));
         slots.insert(S::BottomRight, stock(&Action::BrowserForward));
-        slots.insert(S::Bottom, stock(&Action::PlayPause));
-        slots.insert(S::BottomLeft, stock(&Action::BrowserBack));
-        slots.insert(S::Left, stock(&Action::ReopenTab));
-        slots.insert(S::TopLeft, stock(&Action::CloseTab));
+        slots.insert(S::Top, stock(&Action::ReloadPage));
+        slots.insert(S::Bottom, stock(&Action::ReopenTab));
     }
     slots
 }
@@ -211,7 +221,7 @@ pub(crate) fn run(which: &str) {
             break_at: Some(DEFAULT_ROSE_BREAK_AT),
             far_at: DEFAULT_ROSE_FAR_AT,
         }),
-        far: if far { far_row() } else { BTreeMap::new() },
+        far: if far { far_row(which) } else { BTreeMap::new() },
     };
 
     let app = gpui_platform::application().with_assets(openlogi_ui::action_icons::ActionIcons);
