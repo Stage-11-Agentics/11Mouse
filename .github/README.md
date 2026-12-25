@@ -15,32 +15,29 @@ browser actions; yours can be anything: a shortcut, an app, a command, an agent.
 right-then-left is one way to open the ring, on a Mac, once you
 [turn it on](#right-then-left). other mouse buttons can open it too.
 
-## before, after, alternate.
+## before, after.
 
 the ring in the video is the **rose**, our redesign of the Actions Ring in
 OpenLogi, the open-source mouse app 11mouse is built on. here it is beside the
-ring we started from, and beside the keypad, for people who would rather click.
+ring we started from.
 
-all three hold the same eight actions in the same places. clockwise from the
-top: reload, new tab, next tab, forward, reopen tab, close tab, previous tab,
-back. in each picture, **new tab** is the one picked.
+both hold the same eight actions in the same places. clockwise from the top:
+reload, new tab, next tab, forward, reopen tab, close tab, previous tab, back. in
+each picture, **new tab** is the one picked.
 
 <div align="center">
 <table>
   <tr>
-    <th width="279">before: OpenLogi 0.8.7</th>
-    <th width="279">after: the rose</th>
-    <th width="279">alternate: the keypad</th>
+    <th width="419">before: OpenLogi 0.8.7</th>
+    <th width="419">after: the rose</th>
   </tr>
   <tr>
-    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="250" alt="Before: upstream's ring, round slots on a dark disc, New Tab selected"></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="250" alt="After: the fork's rose ring, eight wedges around the press point, a line arming New Tab at the top right"></picture></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="250" alt="After: the fork's keypad ring, square cells with a readout, New Tab bracketed at the top right"></picture></td>
+    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="334" alt="Before: upstream's ring, round slots on a dark disc, New Tab selected"></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="334" alt="After: the rose, eight wedges around the press point, a line arming New Tab at the top right"></picture></td>
   </tr>
   <tr>
     <td valign="top">eight round buttons. press to open the ring, then aim at a button and click it. two clicks.</td>
     <td valign="top">eight wedges. hold to open, lean toward one, let go. only the direction counts, so there is nothing to aim at. one press.</td>
-    <td valign="top">the same eight as square keys. tap to open, then click one. or hold, move onto a key, and let go.</td>
   </tr>
 </table>
 </div>
@@ -156,21 +153,8 @@ do.
 
 <p align="center"><sub><i>left: nothing picked, letting go closes it. right: next tab picked. the small mouse shows the button still held.</i></sub></p>
 
-macOS only for now. Linux and Windows draw the keypad.
-
-### the keypad, if you would rather click.
-
-the same eight actions in the same places, as square keys. pick it in the
-settings app, on the device's Actions Ring page, or in the config:
-
-```toml
-[action_ring]
-style = "keypad"
-```
-
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-states-dark.png"><img src="/fork/screenshots/keypad-states-light.png" width="637" alt="The keypad open, with the trigger held, and held over the top-right slot"></picture></p>
-
-<p align="center"><sub><i>left to right: open, button held, held over new tab. letting go there runs it.</i></sub></p>
+macOS only for now. there is also a [square keypad](/fork/INSTALL.md#the-rings-shape)
+you click instead, which is what Linux and Windows draw.
 
 ### one ring, every device.
 
