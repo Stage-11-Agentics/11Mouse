@@ -6,8 +6,7 @@ the fork changes and why; this page covers how to build it, install it and
 set up each feature.
 
 The fork is built and run on macOS. Its additions are not tested on Linux or
-Windows, and three of them are macOS only: the rose ring, the rocker and the
-trackball icon.
+Windows, and two of them are macOS only: the rose ring and the rocker.
 
 ## Requirements
 
@@ -26,8 +25,7 @@ this branch, always as a set:
 - **The config.** Every config table rejects keys it does not know. An upstream
   agent or settings app refuses a `config.toml` that uses any of the fork's
   keys (the shared ring, the rose's keys, far slots, the rocker, a double
-  press, the trackball icon), so once you write one, all three processes must
-  be the fork's. Install the fork first, then edit the config.
+  press), so once you write one, all three processes must be the fork's. Install the fork first, then edit the config.
 - **The wire.** The agent and the overlay exchange types the fork extends
   ([Wire compatibility](#wire-compatibility)).
 
@@ -58,7 +56,7 @@ OPENLOGI_DEV_AGENT=0 cargo run -p openlogi-desktop    # in a second terminal
 ## Package a signed DMG
 
 The simplest full install: one bundle with all three processes from this
-branch, and the trackball icon in place.
+branch.
 
 ```sh
 OPENLOGI_SIGN_IDENTITY="Developer ID Application: <name> (<team id>)" \
@@ -100,24 +98,15 @@ Then work in a staging copy, never in `/Applications`:
    | `openlogi-agent` | `Contents/Library/LoginItems/OpenLogi Agent.app/Contents/MacOS/` |
    | `openlogi-overlay` | `Contents/Library/LoginItems/OpenLogi Overlay.app/Contents/MacOS/` |
 
-5. For the trackball icon, compile the icon set and add two files to
-   `Contents/Resources/Icons/`:
-
-   ```sh
-   cargo run -p xtask -- macos icon
-   cp crates/openlogi-desktop/icon/trackball.icns \
-      crates/openlogi-desktop/icon/previews/trackball.png \
-      stage/OpenLogi.app/Contents/Resources/Icons/
-   ```
-6. Re-sign with your Developer ID
+5. Re-sign with your Developer ID
    (`codesign --force --options runtime --timestamp -s "<identity>"`), inside
    out: each helper app, then `Contents/MacOS/openlogi` with
    `--preserve-metadata=identifier,entitlements`, then the outer app with
    `--entitlements app-ent.plist`.
-7. Check it: `codesign --verify --deep --strict stage/OpenLogi.app`.
-8. Quit OpenLogi, its agent and its overlay, and swap the staged app into
+6. Check it: `codesign --verify --deep --strict stage/OpenLogi.app`.
+7. Quit OpenLogi, its agent and its overlay, and swap the staged app into
    `/Applications`.
-9. Register the agent's login item against the new bundle: move
+8. Register the agent's login item against the new bundle: move
    `~/.local/share/openlogi/registration-version` aside and open
    `OpenLogi.app`. Then
    `launchctl print gui/$(id -u)/org.openlogi.agent.service` should show
@@ -260,10 +249,13 @@ RockerRightLeft = "None"
   are never delayed.
 - Two mice of the same model share one identity here; the first one wins.
 
-### Double press
+### Double click
 
-In the settings app: Buttons, select a button in the Default profile, "Use
-double press". Or in the config, in place of the button's single action:
+A button can run a second action when you click it twice; the settings app calls
+it a double press. It works on Back, Forward, the DPI button, the gesture button
+and the MX Master 4's thumb panel. In the settings app: Buttons, select a button
+in the Default profile, "Use double press". Or in the config, in place of the
+button's single action:
 
 ```toml
 [devices."<key>".bindings.Back]
@@ -301,18 +293,6 @@ swiftc -O fork/ring-icons/draw_glyphs.swift -o draw
 ```
 
 `raster_svg.swift` rasterizes an SVG to a 128 px PNG.
-
-### Trackball app icon (macOS)
-
-Settings, Appearance, or:
-
-```toml
-[app_settings]
-app_icon = "trackball"
-```
-
-The menu-bar glyph follows the icon. The bundle must carry the icon files: a
-packaged build does, and a patched one does after step 5 above.
 
 ### Advanced: far slots (experimental)
 
