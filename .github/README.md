@@ -2,22 +2,50 @@
 
 <p align="center"><b><i>more meaning per motion.</i></b></p>
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rocker-dark.webp"><img src="/fork/screenshots/rocker-light.webp" width="760" alt="Video: the right mouse button goes down, the left joins it and the ring opens, the left lets go, the pointer moves to a slot, and releasing the right button runs it. Then the same again at speed."></picture></p>
+
+<p align="center"><sub><i>closing a tab, slowly. then opening a new one, at full speed. orange is a button held down.</i></sub></p>
+
+**eight actions, right where your pointer is.** hold the right mouse button, add
+the left, and a ring opens around the pointer. move toward the action you want
+and let go. it runs.
+
+your hand never leaves the mouse, and your eyes never leave the work. these are
+browser actions; yours can be anything: a shortcut, an app, a command, an agent.
+right-then-left is one way to open the ring, on a Mac, once you
+[turn it on](#right-then-left). other mouse buttons can open it too.
+
+## before, after, alternate.
+
+the ring in the video is the **rose**, our redesign of the Actions Ring in
+OpenLogi, the open-source mouse app 11mouse is built on. here it is beside the
+ring we started from, and beside the keypad, for people who would rather click.
+
+all three hold the same eight actions in the same places. clockwise from the
+top: reload, new tab, next tab, forward, reopen tab, close tab, previous tab,
+back. in each picture, **new tab** is the one picked.
+
 <div align="center">
 <table>
   <tr>
-    <th>before: upstream OpenLogi 0.8.7</th>
-    <th>after: the rose</th>
-    <th>alternate: the keypad</th>
+    <th width="279">before: OpenLogi 0.8.7</th>
+    <th width="279">after: the rose</th>
+    <th width="279">alternate: the keypad</th>
   </tr>
   <tr>
     <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="250" alt="Before: upstream's ring, round slots on a dark disc, New Tab selected"></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="250" alt="After: the fork's rose ring, eight wedges around the press point, a line arming New Tab at the top right"></picture></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="250" alt="After: the fork's keypad ring, square cells with a readout, New Tab bracketed at the top right"></picture></td>
   </tr>
+  <tr>
+    <td valign="top">eight round buttons. press to open the ring, then aim at a button and click it. two clicks.</td>
+    <td valign="top">eight wedges. hold to open, lean toward one, let go. only the direction counts, so there is nothing to aim at. one press.</td>
+    <td valign="top">the same eight as square keys. tap to open, then click one. or hold, move onto a key, and let go.</td>
+  </tr>
 </table>
 </div>
 
-<p align="center"><sub><i>the same eight browser actions three ways, scaled to match. on screen, the rose is half as wide as upstream's ring.</i></sub></p>
+<p align="center"><sub><i>scaled to match. on screen, the rose is half as wide as the original ring.</i></sub></p>
 
 ---
 
@@ -136,11 +164,7 @@ you make.
 
 any button can open the ring. the quickest way in needs no spare button at all,
 only the two every mouse has. we call it the rocker: roll from the right button
-onto the left.
-
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rocker-dark.webp"><img src="/fork/screenshots/rocker-light.webp" width="760" alt="Video: the right mouse button goes down, the left joins it and the ring opens, the left lets go, the pointer moves to a slot, and releasing the right button runs it. Then the same again at speed."></picture></p>
-
-<p align="center"><sub><i>the rose, opened once slowly, then at speed. orange is a button held down.</i></sub></p>
+onto the left. [the video at the top](#11mouse) shows it.
 
 1. **hold right.** press the right button and keep it down. nothing shows yet.
 2. **add left.** press the left button too. the ring opens where you are. the
