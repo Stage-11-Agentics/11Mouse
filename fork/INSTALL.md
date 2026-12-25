@@ -1,5 +1,6 @@
-# Install and configure the Stage 11 fork
+# Install and configure c11 mouse
 
+c11 mouse is a fork of OpenLogi, and the app still installs as `OpenLogi.app`.
 Everything here applies to the `stage11-ring` branch. The README covers what
 the fork changes and why; this page covers how to build it, install it and
 set up each feature.
@@ -181,16 +182,26 @@ The eight slots are `Top`, `TopRight`, `Right`, `BottomRight`, `Bottom`,
 `[action_ring.per_app."<bundle id>".slots.<Slot>]` and replaces the default
 layout whole, so give it every slot you want there.
 
-### The rose
+### The ring's shape
+
+The ring opens as the rose. To use the keypad instead, open the device's
+Actions Ring page in the settings app and set Shape, under General, or:
 
 ```toml
 [action_ring]
-style = "rose"
+style = "keypad"
 ```
+
+The keypad opens on a tap and waits for a click; the rose needs the button
+held. Both keep the same slots in the same directions, so nothing else in the
+config changes.
+
+Coming from an earlier build of this fork: a ring with no `style` used to be
+the keypad and now opens as the rose. Set `"keypad"` to keep the old shape.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `style` | `"keypad"` | `"keypad"` or `"rose"`. |
+| `style` | `"rose"` | `"rose"` or `"keypad"`. The keypad ignores the keys below. |
 | `lean` | `16` | Points of travel from the press point that arm a slot. Held to 6 through 30. |
 | `break_at` | `340` | Points from the press point where the line breaks and nothing is armed. `0` never breaks. Any other value is held to at least 80. |
 | `far_at` | `86` | Points from the press point where a far slot takes over from its slot. Held to at least 40. Experimental, see [Advanced: far slots](#advanced-far-slots-experimental). |
@@ -198,9 +209,10 @@ style = "rose"
 The same keys work in a device's own ring, `[devices."<key>".action_ring]`,
 when there is no shared one. The settings app leaves a key at its default out
 of the file when it saves, so a missing key means the default. macOS only:
-Linux and Windows draw the keypad whatever `style` says.
+Linux and Windows draw the keypad whatever `style` says, and the settings app
+shows no Shape control there.
 
-How it behaves:
+How the rose behaves:
 
 - The line's direction picks the slot, in eight 45° sectors. An armed slot
   lets go 3 pt inside `lean`, back in the hub.

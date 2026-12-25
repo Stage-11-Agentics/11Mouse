@@ -1,4 +1,4 @@
-# Stage 11 fork of OpenLogi
+# c11 mouse
 
 <p align="center"><b><i>more meaning per motion.</i></b></p>
 
@@ -6,13 +6,13 @@
 <table>
   <tr>
     <th>before: upstream OpenLogi 0.8.7</th>
-    <th>after: the keypad</th>
     <th>after: the rose</th>
+    <th>or: the keypad</th>
   </tr>
   <tr>
     <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="334" alt="Before: upstream's ring, round slots on a dark disc"></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="199" alt="After: the fork's keypad ring, square cells with a readout, the top-right cell bracketed"></picture></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="171" alt="After: the fork's rose ring, eight wedges around the press point, a line arming the top-right wedge"></picture></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="199" alt="After: the fork's keypad ring, square cells with a readout, the top-right cell bracketed"></picture></td>
   </tr>
 </table>
 </div>
@@ -23,23 +23,36 @@
 
 listen.
 
-you run a room full of agents. one is drafting, one is reviewing, and one
-finished a minute ago and is waiting on a word from you. the way back to it
-should not live on the keyboard. it should live under your thumb.
+intelligence is abundant now. what is scarce is the channel from you to it.
 
-this is Stage 11's fork of [OpenLogi](https://github.com/AprilNEA/OpenLogi) by
-[AprilNEA](https://github.com/AprilNEA), the native, local-first alternative to
-Logitech Options+. upstream does the hard work: HID++ devices, remapping, DPI,
-SmartShift, per-app profiles, and an Actions Ring that puts eight actions on one
-mouse button. we reshape the parts that sit between the hand and the machine.
-for OpenLogi itself, read the
-[upstream README](https://github.com/AprilNEA/OpenLogi#readme).
+everything you want from a digital mind has to cross that channel first, and
+most of it still crosses one keystroke at a time. every reach for the keyboard,
+every hunt for the right window, is intent lost on the way. widening that
+channel is the most important work there is at the desk.
 
-what is here: a ring you work in one motion, drawn two ways. a way to open it
-with the two buttons every mouse has. one ring across every device on the desk.
+**c11 mouse makes the mouse under your hand a high-bandwidth line to your
+agents.** eight actions in one motion, picked by direction. start an agent,
+jump to the one waiting on you, dictate, send. the hand moves, the thought
+lands, and you never left the work.
+
+**and it is yours to shape, or your agent's.** every button, every slot and the
+ring itself are lines in one plain text file. say what you keep reaching for,
+and your agent can put it under your thumb. the interface bends to the
+operator, and an operator who never has to stop and reach stays in flow.
+
+what is here: a ring you work in one motion. a way to open it with the two
+buttons every mouse has. one ring across every device on the desk.
 double-press bindings. a settings app redrawn as a datasheet.
 
 built by agents. for working with agents.
+
+c11 mouse is built on [OpenLogi](https://github.com/AprilNEA/OpenLogi) by
+[AprilNEA](https://github.com/AprilNEA), the native, local-first alternative to
+Logitech Options+. upstream does the hard work: HID++ devices, remapping, DPI,
+SmartShift, per-app profiles, and the first Actions Ring. we reshape the parts
+that sit between the hand and the machine. it still installs as OpenLogi.app.
+for OpenLogi itself, read the
+[upstream README](https://github.com/AprilNEA/OpenLogi#readme).
 
 not an official OpenLogi release. not affiliated with AprilNEA or Logitech.
 
@@ -75,8 +88,8 @@ onto the left.
 3. **move.** right button still down, move toward a slot.
 4. **let go.** release the right button. that slot runs.
 
-changed your mind? on the rose, the round one shown here, come back to the
-middle and let go. on the keypad, click the centre.
+changed your mind? come back to the middle and let go. nothing runs, and the
+ring closes.
 
 the app underneath sees neither click. a plain right click still works, and
 lands when you let go rather than when you press: the fork holds it back until
@@ -92,39 +105,16 @@ RockerRightLeft = "ShowActionsRing"
 macOS only, and only for a device connected directly, by Bluetooth or cable.
 [INSTALL](/fork/INSTALL.md#the-rocker-macos) has the details.
 
-### the keypad.
-
-the default shape. the slots sit closer than upstream's, which ride a circle
-122 pt from the pointer. the keypad puts each one a single cell away: 56 pt
-straight out, 79 pt on a diagonal. each action keeps its compass position, so
-the hand learns where it is.
-
-- **keypad.** square cells around a centre cancel cell, and a mono readout of
-  the armed action and its compass position. it follows the system
-  appearance, dark or light.
-- **held state.** hold the button and the ring shows it: an orange rule along
-  the top, HELD in the readout, and the slot a release would run drawn
-  pressed. you see what letting go will do before you let go.
-- **custom slot images.** a slot can draw your own image in place of its
-  stock glyph.
-
-a tap still opens the keypad and waits for a click. nothing upstream does is
-lost.
-
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-states-dark.png"><img src="/fork/screenshots/keypad-states-light.png" width="637" alt="The keypad open, with the trigger held, and held over the top-right slot"></picture></p>
-
-<p align="center"><sub><i>left to right: open, trigger held, held over a slot. letting go there runs that slot.</i></sub></p>
-
 ### the rose.
 
-the keypad still asks you to travel to a cell. the rose asks only for a
-direction.
+the default shape. the ring opens as one disc of eight wedges around the point
+where you pressed, and it asks only for a direction.
 
-set `style = "rose"` and the ring opens as one disc of eight wedges around the
-point where you pressed. the pointer stays free, and a line runs from the press
-point to it. the line's direction picks the slot. its length does not: lean
-16 pt toward a wedge and it arms, and it stays armed however far the hand
-carries on.
+the pointer stays free, and a line runs from the press point to it. the line's
+direction picks the slot. its length does not: lean 16 pt toward a wedge and it
+arms, and it stays armed however far the hand carries on. upstream's slots ride
+a circle 122 pt out, and you have to land on one. each action keeps its compass
+position, so the hand learns where it is.
 
 let go and the armed slot runs. let go with nothing armed, back in the hub, and
 the ring closes. a held press always ends the rose, so there is never a ring
@@ -142,9 +132,38 @@ mends.
 
 <p align="center"><sub><i>the line broken. the readout always says what letting go will do.</i></sub></p>
 
-the lean and the break length are config keys. held state, custom slot images
-and the system appearance carry over from the keypad. the rose is macOS only
-for now: Linux and Windows draw the keypad.
+- **a readout.** the armed action and its compass position, in mono, on a sheet
+  that follows the system appearance, dark or light.
+- **held state.** hold the button and the ring shows it: the slot a release
+  would run is drawn pressed. you see what letting go will do before you let go.
+- **custom slot images.** a slot can draw your own image in place of its
+  stock glyph.
+
+the lean and the break length are config keys. the rose is macOS only for now:
+Linux and Windows draw the keypad.
+
+### the keypad, if you would rather click.
+
+the rose needs a held button. if you would rather tap, look, and click, choose
+the keypad: the same eight slots in the same places, as square cells around a
+centre cancel cell. a tap opens it and it waits for a click, the way upstream's
+ring does; a click on the centre closes it. hold, move and let go works on it
+too.
+
+each cell sits 56 pt straight out, 79 pt on a diagonal, and the readout, the
+held state and the custom images are all here.
+
+pick it in the settings app, on the device's Actions Ring page under General,
+or in the config:
+
+```toml
+[action_ring]
+style = "keypad"
+```
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-states-dark.png"><img src="/fork/screenshots/keypad-states-light.png" width="637" alt="The keypad open, with the trigger held, and held over the top-right slot"></picture></p>
+
+<p align="center"><sub><i>left to right: open, trigger held, held over a slot. letting go there runs that slot.</i></sub></p>
 
 ### one ring, every device.
 
@@ -190,9 +209,9 @@ the ring. dark or light, with the system.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/settings-devices-dark.png"><img src="/fork/screenshots/settings-devices-light.png" alt="The settings app's Devices page, four devices as ruled cards"></picture></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/settings-ring-dark.png"><img src="/fork/screenshots/settings-ring-light.png" width="595" alt="The Actions Ring editor: the ring drawn as the keypad, with its readout, beside an icon picker"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/settings-ring-dark.png"><img src="/fork/screenshots/settings-ring-light.png" width="595" alt="The Actions Ring editor: the eight slots laid out as a grid, with a readout, beside an icon picker"></picture></p>
 
-<p align="center"><sub><i>the Devices page, and the Actions Ring editor, drawn as the keypad itself. sample devices and sample bindings, served by the mock agent.</i></sub></p>
+<p align="center"><sub><i>the Devices page, and the Actions Ring editor: eight slots, laid out by compass. sample devices, served by the mock agent.</i></sub></p>
 
 ## small things.
 
@@ -241,7 +260,7 @@ build it, install it, and configure every feature above, key by key:
 
 ## branches.
 
-- `stage11-ring` (default): the fork, on top of OpenLogi v0.8.7.
+- `stage11-ring` (default): c11 mouse, on top of OpenLogi v0.8.7.
 - `master`: upstream, unchanged.
 
 ## license.
@@ -265,4 +284,4 @@ all credit for OpenLogi goes to AprilNEA and its contributors.
 
 ---
 
-this fork is a [Stage 11 Agentics](https://stage11.ai) project.
+c11 mouse is a [Stage 11 Agentics](https://stage11.ai) project.
