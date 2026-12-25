@@ -31,14 +31,16 @@ every hunt for the right window, is intent lost on the way. widening that
 channel is the most important work there is at the desk.
 
 **11mouse makes the mouse under your hand a high-bandwidth line to your
-agents.** eight actions in one motion, picked by direction. start an agent,
+agents.** eight or more actions in one motion, picked by direction. start an agent,
 jump to the one waiting on you, dictate, send. the hand moves, the thought
 lands, and you never left the work.
 
-**and it is yours to shape, or your agent's.** every button, every slot and the
-ring itself are lines in one plain text file. say what you keep reaching for,
-and your agent can put it under your thumb. the interface bends to the
-operator, and an operator who never has to stop and reach stays in flow.
+**and it is built to be reshaped, by you or by your agent.** every action, every
+button, the icons, the ring's shape, a different ring for each app: change any of
+it. do it yourself in the settings app, or tell your agent what you keep reaching
+for and let it edit the one plain text file that holds it all. the interface
+bends to the operator, and an operator who never has to stop and reach stays in
+flow.
 
 what is here: a ring you work in one motion. a way to open it with the two
 buttons every mouse has. one ring across every device on the desk.
@@ -58,7 +60,9 @@ not an official OpenLogi release. not affiliated with AprilNEA or Logitech.
 
 ## actions ring.
 
-one mouse button, eight actions, chosen in a single motion.
+one mouse button, eight or more actions, chosen in a single motion. eight
+directions to start, a different eight in any app you choose, and an experimental
+[far row](#advanced-the-far-row) that gives a direction a second action.
 
 ### press. move. release.
 
