@@ -1,4 +1,4 @@
-# c11 mouse
+# 11mouse
 
 <p align="center"><b><i>more meaning per motion.</i></b></p>
 
@@ -7,7 +7,7 @@
   <tr>
     <th>before: upstream OpenLogi 0.8.7</th>
     <th>after: the rose</th>
-    <th>or: the keypad</th>
+    <th>alternate: the keypad</th>
   </tr>
   <tr>
     <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="334" alt="Before: upstream's ring, round slots on a dark disc"></td>
@@ -30,7 +30,7 @@ most of it still crosses one keystroke at a time. every reach for the keyboard,
 every hunt for the right window, is intent lost on the way. widening that
 channel is the most important work there is at the desk.
 
-**c11 mouse makes the mouse under your hand a high-bandwidth line to your
+**11mouse makes the mouse under your hand a high-bandwidth line to your
 agents.** eight actions in one motion, picked by direction. start an agent,
 jump to the one waiting on you, dictate, send. the hand moves, the thought
 lands, and you never left the work.
@@ -46,7 +46,7 @@ double-press bindings. a settings app redrawn as a datasheet.
 
 built by agents. for working with agents.
 
-c11 mouse is built on [OpenLogi](https://github.com/AprilNEA/OpenLogi) by
+11mouse is built on [OpenLogi](https://github.com/AprilNEA/OpenLogi) by
 [AprilNEA](https://github.com/AprilNEA), the native, local-first alternative to
 Logitech Options+. upstream does the hard work: HID++ devices, remapping, DPI,
 SmartShift, per-app profiles, and the first Actions Ring. we reshape the parts
@@ -260,7 +260,7 @@ build it, install it, and configure every feature above, key by key:
 
 ## branches.
 
-- `stage11-ring` (default): c11 mouse, on top of OpenLogi v0.8.7.
+- `stage11-ring` (default): 11mouse, on top of OpenLogi v0.8.7.
 - `master`: upstream, unchanged.
 
 ## license.
@@ -284,4 +284,4 @@ all credit for OpenLogi goes to AprilNEA and its contributors.
 
 ---
 
-c11 mouse is a [Stage 11 Agentics](https://stage11.ai) project.
+11mouse is a [Stage 11 Agentics](https://stage11.ai) project.

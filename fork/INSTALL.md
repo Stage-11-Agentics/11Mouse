@@ -1,6 +1,6 @@
-# Install and configure c11 mouse
+# Install and configure 11mouse
 
-c11 mouse is a fork of OpenLogi, and the app still installs as `OpenLogi.app`.
+11mouse is a fork of OpenLogi, and the app still installs as `OpenLogi.app`.
 Everything here applies to the `stage11-ring` branch. The README covers what
 the fork changes and why; this page covers how to build it, install it and
 set up each feature.
