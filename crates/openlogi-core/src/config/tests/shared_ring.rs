@@ -78,22 +78,56 @@ fn shared_ring_roundtrips_and_is_omitted_when_unset() {
 }
 
 #[test]
-fn a_ring_without_style_keys_stays_the_keypad() {
+fn a_ring_without_style_keys_is_the_default_rose() {
     let cfg: Config = toml::from_str(
         "schema_version = 7\n[action_ring]\nenabled = true\n[action_ring.default.slots.Top]\naction = \"NewTab\"\n",
     )
     .expect("parse");
     let ring = cfg.action_ring("mouse");
-    assert_eq!(ring.style, ActionRingStyle::Keypad);
-    assert_eq!(ring.look(), ActionRingLook::Keypad);
+    assert_eq!(ring.style, ActionRingStyle::Rose);
+    assert_eq!(
+        ring.look(),
+        ActionRingLook::Rose {
+            lean: DEFAULT_ROSE_LEAN,
+            break_at: Some(DEFAULT_ROSE_BREAK_AT),
+            far_at: DEFAULT_ROSE_FAR_AT,
+        }
+    );
     let written: toml::Table = toml::to_string(&cfg)
         .expect("serialize")
         .parse()
         .expect("reparse");
     let ring = written["action_ring"].as_table().expect("ring table");
     for key in ["style", "lean", "break_at", "far_at"] {
-        assert!(!ring.contains_key(key), "{key} written for a keypad ring");
+        assert!(!ring.contains_key(key), "{key} written at its default");
     }
+}
+
+#[test]
+fn a_keypad_ring_is_written_out_and_survives_a_roundtrip() {
+    let mut cfg = shared();
+    cfg.set_action_ring_style("mouse", ActionRingStyle::Keypad);
+    assert_eq!(cfg.action_ring("trackball").look(), ActionRingLook::Keypad);
+    let written: toml::Table = toml::to_string(&cfg)
+        .expect("serialize")
+        .parse()
+        .expect("reparse");
+    assert_eq!(written["action_ring"]["style"].as_str(), Some("keypad"));
+    assert_eq!(
+        write_and_read(&cfg).action_ring("mouse").look(),
+        ActionRingLook::Keypad
+    );
+
+    // The same choice on a device's own ring, with no shared one.
+    let mut own = Config::default();
+    own.set_action_ring_style("mouse", ActionRingStyle::Keypad);
+    let restored = write_and_read(&own);
+    assert_eq!(restored.action_ring("mouse").look(), ActionRingLook::Keypad);
+    assert_ne!(
+        restored.action_ring("trackball").look(),
+        ActionRingLook::Keypad,
+        "another device keeps the default rose"
+    );
 }
 
 #[test]

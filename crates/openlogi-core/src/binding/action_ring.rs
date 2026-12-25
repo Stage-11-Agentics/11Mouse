@@ -336,12 +336,13 @@ impl Default for ActionRingLayout {
 #[serde(rename_all = "lowercase")]
 pub enum ActionRingStyle {
     /// A 3×3 keypad sheet centred on the cursor; the cursor travels into a
-    /// slot's cell to pick it.
-    #[default]
+    /// slot's cell to pick it, or a tap opens it and a click picks. Also what
+    /// Linux and Windows draw for a rose.
     Keypad,
     /// One disc of eight wedges around the press point and a line from
     /// there to the cursor; the line's direction picks the slot, its length
     /// does not.
+    #[default]
     Rose,
 }
 
@@ -374,10 +375,9 @@ pub const ROSE_FAR_AT_MIN: u16 = 40;
 /// the one place a configured `lean`, `break_at` or `far_at` is clamped.
 ///
 /// Rides the agent-to-overlay wire inside the invocation: append-only.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ActionRingLook {
-    /// Today's keypad.
-    #[default]
+    /// The keypad.
     Keypad,
     /// The rose.
     Rose {
@@ -403,7 +403,7 @@ pub struct ActionRingConfig {
     /// Whether ring hover and activation transitions play device haptics.
     #[serde(default = "default_true")]
     pub haptics: bool,
-    /// Keypad (the default) or rose.
+    /// Rose (the default) or keypad.
     #[serde(default, skip_serializing_if = "is_default_value")]
     pub style: ActionRingStyle,
     /// A rose ring's arm distance in points. Ignored by the keypad.

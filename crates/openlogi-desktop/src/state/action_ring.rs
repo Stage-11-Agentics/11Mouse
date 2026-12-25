@@ -1,7 +1,7 @@
 //! Actions Ring settings and editor scope for the selected device.
 
 use openlogi_core::binding::{
-    ActionRingConfig, ActionRingIcon, ActionRingLayout, ActionRingSlot, RingAction,
+    ActionRingConfig, ActionRingIcon, ActionRingLayout, ActionRingSlot, ActionRingStyle, RingAction,
 };
 
 use super::events::StateEvents;
@@ -157,6 +157,22 @@ impl AppState {
         self.config
             .edit(|config| config.set_action_ring_haptics(&key, enabled));
         self.persist_and_reload("Actions Ring haptics");
+        events
+    }
+
+    /// Choose the active ring's shape: the rose or the keypad.
+    pub fn commit_action_ring_style(&mut self, style: ActionRingStyle) -> StateEvents {
+        let events = self.for_current_device(StateEvent::BindingsChanged);
+        let Some(key) = self
+            .current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map(str::to_string)
+        else {
+            return events;
+        };
+        self.config
+            .edit(|config| config.set_action_ring_style(&key, style));
+        self.persist_and_reload("Actions Ring shape");
         events
     }
 }

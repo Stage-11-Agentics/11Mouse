@@ -1,5 +1,6 @@
-//! Eight-slot Actions Ring editor for the active device, drawn as the same
-//! three-by-three keypad the overlay opens under the cursor.
+//! Eight-slot Actions Ring editor for the active device, laid out as the
+//! overlay's three-by-three keypad whichever shape the ring opens in: both
+//! shapes put a slot in the same compass direction.
 
 mod action_icons;
 mod editor;
@@ -15,6 +16,7 @@ use gpui_component::{
 };
 use openlogi_core::binding::{
     ActionRingConfig, ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot,
+    ActionRingStyle,
 };
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
 use openlogi_ui::ring_keypad::{
@@ -119,6 +121,16 @@ impl Render for ActionRingPanel {
                     }),
                 pal,
             ))
+            // The overlay draws the rose on macOS only; elsewhere every ring
+            // is the keypad, so there is nothing to choose.
+            .when(cfg!(target_os = "macos"), |rows| {
+                rows.child(dsm::sheet_row(
+                    tr!("action_ring.shape"),
+                    Some(tr!("action_ring.shape_description")),
+                    shape_switcher(ring.style, pal),
+                    pal,
+                ))
+            })
             .when(haptics_supported, |rows| {
                 rows.child(dsm::sheet_row(
                     tr!("action_ring.haptic_feedback"),
@@ -142,6 +154,42 @@ impl Render for ActionRingPanel {
                     .index("A"),
             )
             .child(PanelCard::new(tr!("app.general"), Icon::empty(), general_zone).index("B"))
+    }
+}
+
+/// The shapes in switcher order: the default first.
+const SHAPES: [ActionRingStyle; 2] = [ActionRingStyle::Rose, ActionRingStyle::Keypad];
+/// Fixed width of one shape cell: room for `KEYPAD` in mono, and for the
+/// longest translation of it.
+const SHAPE_CELL_W: f32 = 96.0;
+
+/// `ROSE | KEYPAD`, the ring's shape inverted. Picking the current shape
+/// again changes nothing.
+fn shape_switcher(current: ActionRingStyle, pal: Palette) -> impl IntoElement {
+    let cells = SHAPES
+        .iter()
+        .map(|shape| (shape_label(*shape), *shape == current))
+        .collect();
+    dsm::segmented(
+        "ring-shape",
+        px(SHAPE_CELL_W),
+        cells,
+        move |index, _, cx| {
+            let Some(&shape) = SHAPES.get(index) else {
+                return;
+            };
+            if shape != current {
+                AppState::apply(cx, |state| state.commit_action_ring_style(shape));
+            }
+        },
+        pal,
+    )
+}
+
+fn shape_label(shape: ActionRingStyle) -> SharedString {
+    match shape {
+        ActionRingStyle::Rose => tr!("action_ring.rose"),
+        ActionRingStyle::Keypad => tr!("action_ring.keypad"),
     }
 }
 

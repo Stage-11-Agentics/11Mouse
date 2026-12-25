@@ -127,6 +127,27 @@ fn an_action_ring_icon_edit_targets_the_open_application_layout() {
 }
 
 #[test]
+fn a_ring_opens_as_a_rose_until_the_keypad_is_chosen() {
+    let mut state = state_with_a_known_mouse();
+    let layout = state.current_action_ring_layout();
+    assert_eq!(state.current_action_ring().style, ActionRingStyle::Rose);
+
+    let _ = state.commit_action_ring_style(ActionRingStyle::Keypad);
+    assert_eq!(
+        state.config.action_ring(KNOWN_MOUSE_KEY).style,
+        ActionRingStyle::Keypad
+    );
+    assert_eq!(
+        state.current_action_ring_layout(),
+        layout,
+        "the shape changes, the slots do not"
+    );
+
+    let _ = state.commit_action_ring_style(ActionRingStyle::Rose);
+    assert_eq!(state.current_action_ring().style, ActionRingStyle::Rose);
+}
+
+#[test]
 fn removing_an_action_ring_profile_leaves_button_overrides_untouched() {
     let mut state = state_with_a_known_mouse();
     let _ = state.set_editing_app(Some("com.apple.Safari".into()));

@@ -13,7 +13,8 @@ use super::{
     ThumbwheelSensitivity,
 };
 use crate::binding::{
-    ActionRingConfig, ActionRingIcon, ActionRingSlot, Binding, ButtonId, RingAction,
+    ActionRingConfig, ActionRingIcon, ActionRingSlot, ActionRingStyle, Binding, ButtonId,
+    RingAction,
 };
 use crate::hid::Dpi;
 
@@ -79,6 +80,11 @@ impl Config {
     /// Enable or disable ring hover and activation haptics.
     pub fn set_action_ring_haptics(&mut self, device_key: &str, enabled: bool) {
         self.action_ring_mut(device_key).haptics = enabled;
+    }
+
+    /// Choose how the ring is drawn and how a slot is picked.
+    pub fn set_action_ring_style(&mut self, device_key: &str, style: ActionRingStyle) {
+        self.action_ring_mut(device_key).style = style;
     }
 
     /// Replace or clear one slot in the default Actions Ring layout.
