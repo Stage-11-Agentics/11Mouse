@@ -142,6 +142,10 @@ The config is `~/.config/openlogi/config.toml` on macOS and Linux (dev builds:
 - **Reloading.** The settings app tells the agent when it saves. After editing
   the file by hand, restart the agent:
   `launchctl kickstart -k gui/$(id -u)/org.openlogi.agent.service`
+- **What the ring was used for.** The agent logs to
+  `~/.local/state/openlogi/agent.<date>.log`. Each `Actions Ring ended: ran a
+  slot` line carries `app`, `slot`, `row` (near or far) and, on the rose, `line`,
+  how far the pointer was from the press point. It stays on your machine.
 
 ### Open the ring
 

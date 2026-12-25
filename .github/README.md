@@ -10,14 +10,14 @@
     <th>alternate: the keypad</th>
   </tr>
   <tr>
-    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="334" alt="Before: upstream's ring, round slots on a dark disc"></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="171" alt="After: the fork's rose ring, eight wedges around the press point, a line arming the top-right wedge"></picture></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="199" alt="After: the fork's keypad ring, square cells with a readout, the top-right cell bracketed"></picture></td>
+    <td align="center"><img src="/fork/screenshots/ring-upstream.png" width="250" alt="Before: upstream's ring, round slots on a dark disc"></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-dark.png"><img src="/fork/screenshots/rose-light.png" width="250" alt="After: the fork's rose ring, eight wedges around the press point, a line arming the top-right wedge"></picture></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/keypad-dark.png"><img src="/fork/screenshots/keypad-light.png" width="250" alt="After: the fork's keypad ring, square cells with a readout, the top-right cell bracketed"></picture></td>
   </tr>
 </table>
 </div>
 
-<p align="center"><sub><i>the Actions Ring, the same eight slots three ways, the top-right one picked. all at real on-screen size, rendered from each version's own code.</i></sub></p>
+<p align="center"><sub><i>the same eight slots three ways, scaled to match. on screen, the rose is half as wide as upstream's ring.</i></sub></p>
 
 ---
 
@@ -46,8 +46,6 @@ what is here: a ring you work in one motion. a way to open it with the two
 buttons every mouse has. one ring across every device on the desk.
 double-press bindings. a settings app redrawn as a datasheet.
 
-built by agents. for working with agents.
-
 11mouse is built on [OpenLogi](https://github.com/AprilNEA/OpenLogi) by
 [AprilNEA](https://github.com/AprilNEA), the native, local-first alternative to
 Logitech Options+. upstream does the hard work: HID++ devices, remapping, DPI,
@@ -57,6 +55,64 @@ for OpenLogi itself, read the
 [upstream README](https://github.com/AprilNEA/OpenLogi#readme).
 
 not an official OpenLogi release. not affiliated with AprilNEA or Logitech.
+
+## agent-native, end to end.
+
+most mouse software assumes a person clicking through settings. 11mouse assumes
+a person and their agents. your agents are what the ring reaches. your agent is
+also who tunes it, and who builds it.
+
+### your agents, one motion away.
+
+- **start one.** a slot opens a new agent.
+- **answer one.** a slot jumps to the agent that is waiting on you, through your
+  terminal's own shortcut for it.
+- **talk to one.** dictate from one slot, send from another. no keyboard in the
+  middle.
+- **run anything.** a slot can run a shell command. if an agent can start it from
+  a terminal, it can sit under your thumb: a deploy, a test run, a script your
+  agent wrote a minute ago.
+- **a ring for each app.** agent controls over your terminal, something else over
+  your browser. it switches with the app in front.
+
+### say it, and your agent sets it up.
+
+no panes to click through. ask for what you want:
+
+> put "new agent" at the top of my ring.
+
+and this is the whole change:
+
+```toml
+[action_ring.default.slots.Top]
+label = "New agent"
+icon = "Terminal"
+action = { RunShellCommand = "open ~/bin/new-agent.command" }
+```
+
+one edit, one [restart command](/fork/INSTALL.md#configure), and it is under your
+thumb.
+
+- **it can draw the icon.** a slot's image is an SVG or PNG named after its label.
+  your agent makes the file, and the ring draws it.
+- **it can learn your hand.** each time a slot runs, a log on your own machine
+  notes the app, the slot and how far you moved. ask your agent which slots you
+  never touch, and what has earned a better spot.
+
+### your agent can build it, too.
+
+agents built 11mouse with a human operator, and every part of it is set up so the
+next one can.
+
+- **it can see its own work.** one command draws the ring straight to an image: no
+  window, no mouse, no permissions to grant. an agent changes the ring and looks
+  at the result before you do. every ring of ours on this page, in the video too,
+  was drawn that way.
+- **it needs no hardware.** a mock agent stands in for real devices, so every page
+  of the settings app opens and can be checked. the settings images here came from
+  it.
+- **the instructions are written for it.** `AGENTS.md` and a set of skills ship
+  with the code, and [INSTALL](/fork/INSTALL.md) is commands, not screenshots.
 
 ## actions ring.
 
@@ -231,31 +287,6 @@ the ring. dark or light, with the system.
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/icons-dark.png"><img src="/fork/screenshots/icons-light.png" width="326" alt="The trackball app icon, and the keypad and trackball menu-bar glyphs"></picture></p>
 
 <p align="center"><sub><i>the trackball icon, and the two menu-bar glyphs, enlarged.</i></sub></p>
-
-## for agents.
-
-agents built this fork with a human operator, and it is meant to be worked on
-the same way.
-
-- **the ring renders with no hand on the mouse.** the `ring-preview` build
-  draws a sample ring straight to a PNG: no window, no device, no running
-  OpenLogi, no screen-recording grant. an agent can change the ring and look
-  at the result before a human touches it. every image of the fork's ring on
-  this page, every frame of the video included, was drawn that way. the mice and
-  the pointer were added around it.
-- **the settings app runs with no device attached.** a mock agent serves a
-  scripted inventory, so every page can be opened and looked at. the settings
-  images on this page came from it.
-- **plain files.** the ring is set in OpenLogi's TOML config, which an agent
-  can read and rewrite. a slot image is a file named after the slot's label.
-- **a slot can run a shell command.** anything an agent can start from a
-  terminal can sit under the thumb.
-- **the guidance ships with the code.** upstream's `AGENTS.md` and its skills
-  come along unchanged, and [INSTALL](/fork/INSTALL.md) is commands, not
-  screenshots.
-
-and for the human running the room, the ring is where the agent actions live: a
-new agent, the agent waiting on you, dictation. each one press away.
 
 ## install.
 
