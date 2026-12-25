@@ -36,7 +36,7 @@ for OpenLogi itself, read the
 [upstream README](https://github.com/AprilNEA/OpenLogi#readme).
 
 what is here: a ring you work in one motion, drawn two ways. a way to open it
-on a mouse with no button to spare. one ring across every device on the desk.
+with the two buttons every mouse has. one ring across every device on the desk.
 double-press bindings. a settings app redrawn as a datasheet.
 
 built by agents. for working with agents.
@@ -58,6 +58,39 @@ release is the click.
 that is one press where there were two: half the clicks, one finger instead of
 two, every time you reach for the ring. a menu you operate becomes a gesture
 you make.
+
+### right, then left.
+
+any button can open the ring. the quickest way in needs no spare button at all,
+only the two every mouse has. we call it the rocker: roll from the right button
+onto the left.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rocker-dark.webp"><img src="/fork/screenshots/rocker-light.webp" width="760" alt="Video: the right mouse button goes down, the left joins it and the ring opens, the left lets go, the pointer moves to a slot, and releasing the right button runs it. Then the same again at speed."></picture></p>
+
+<p align="center"><sub><i>the rose, opened once slowly, then at speed. orange is a button held down.</i></sub></p>
+
+1. **hold right.** press the right button and keep it down. nothing shows yet.
+2. **add left.** press the left button too. the ring opens where you are. the
+   left button has done its work, so let it go.
+3. **move.** right button still down, move toward a slot.
+4. **let go.** release the right button. that slot runs.
+
+changed your mind? on the rose, the round one shown here, come back to the
+middle and let go. on the keypad, click the centre.
+
+the app underneath sees neither click. a plain right click still works, and
+lands when you let go rather than when you press: the fork holds it back until
+it knows you are not starting a rocker.
+
+the rocker is off until you bind it, per device, in the config:
+
+```toml
+[devices."<key>".bindings]
+RockerRightLeft = "ShowActionsRing"
+```
+
+macOS only, and only for a device connected directly, by Bluetooth or cable.
+[INSTALL](/fork/INSTALL.md#the-rocker-macos) has the details.
 
 ### the keypad.
 
@@ -97,45 +130,21 @@ let go and the armed slot runs. let go with nothing armed, back in the hub, and
 the ring closes. a held press always ends the rose, so there is never a ring
 left open to clean up, and a tap opens nothing at all.
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-states-dark.png"><img src="/fork/screenshots/rose-states-light.png" width="550" alt="The rose held with nothing armed, reading DISMISS, and the rose with a long line arming the right wedge"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-states-dark.png"><img src="/fork/screenshots/rose-states-light.png" width="592" alt="The rose held with nothing armed, reading DISMISS, and the rose with a long line arming the right wedge, each beside a mouse icon with its right button held"></picture></p>
 
-<p align="center"><sub><i>left: held, nothing armed; letting go closes the ring. right: a lean arms a wedge, at any distance.</i></sub></p>
+<p align="center"><sub><i>left: nothing armed, letting go closes it. right: a wedge armed. the small mouse shows the button still held.</i></sub></p>
 
 an overshoot is forgiven, to a point. past 340 pt the line breaks: it goes
 dashed, nothing is armed, and letting go dismisses. pull back inside and it
 mends.
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-break-dark.png"><img src="/fork/screenshots/rose-break-light.png" width="439" alt="The rose with a dashed, broken line reaching past the break distance, reading DISMISS"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-break-dark.png"><img src="/fork/screenshots/rose-break-light.png" width="439" alt="The rose with a dashed, broken line reaching past the break distance, reading DISMISS, beside a mouse icon with its right button held"></picture></p>
 
 <p align="center"><sub><i>the line broken. the readout always says what letting go will do.</i></sub></p>
 
 the lean and the break length are config keys. held state, custom slot images
 and the system appearance carry over from the keypad. the rose is macOS only
 for now: Linux and Windows draw the keypad.
-
-**far row, an experiment.** a wedge can carry a second action, a far slot,
-drawn in a band outside the disc. a short lean runs the slot; a throw past
-86 pt runs the far one. it is in the build to be lived with. it may change, or
-go.
-
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-far-dark.png"><img src="/fork/screenshots/rose-far-light.png" width="238" alt="The rose with three far slots outside the disc, the bottom-right far slot armed"></picture></p>
-
-<p align="center"><sub><i>experimental: three far slots, the bottom-right one armed.</i></sub></p>
-
-### the rocker.
-
-not every mouse has a button to spare. a trackball or a vertical mouse may
-have no thumb button you would give up.
-
-so the ring can open from two buttons every mouse has. hold the right button
-and press the left: the ring opens. keep the right button down, move, and
-release it to pick. the same hold, move, release as any other trigger.
-
-it is a binding like any other, off until you set it, and an app profile can
-turn it off again. while it is bound, a plain right click lands when you let
-go rather than when you press: the fork holds the press back until it knows
-you are not starting a rocker. macOS only, and only for a device connected
-directly, by Bluetooth or cable.
 
 ### one ring, every device.
 
@@ -145,6 +154,19 @@ shape. the trigger stays per device, so each mouse opens the ring its own way.
 
 change mice in the middle of the day and the ring under the hand does not
 change with them.
+
+### advanced: the far row.
+
+> **experimental.** for people already at home on the rose. it is off unless you
+> write it into the config, the settings app has no control for it, and it may
+> change, or go.
+
+a wedge can carry a second action, a far slot, drawn in a band outside the
+disc. a short lean runs the slot; a throw past 86 pt runs the far one.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rose-far-dark.png"><img src="/fork/screenshots/rose-far-light.png" width="238" alt="The rose with three far slots outside the disc, the bottom-right far slot armed, and a mouse icon with its right button held"></picture></p>
+
+<p align="center"><sub><i>experimental: three far slots, the bottom-right one armed.</i></sub></p>
 
 ## double press.
 
@@ -196,7 +218,8 @@ the same way.
   draws a sample ring straight to a PNG: no window, no device, no running
   OpenLogi, no screen-recording grant. an agent can change the ring and look
   at the result before a human touches it. every image of the fork's ring on
-  this page was made that way.
+  this page, every frame of the video included, was drawn that way. the mice and
+  the pointer were added around it.
 - **the settings app runs with no device attached.** a mock agent serves a
   scripted inventory, so every page can be opened and looked at. the settings
   images on this page came from it.

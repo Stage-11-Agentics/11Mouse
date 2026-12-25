@@ -193,7 +193,7 @@ style = "rose"
 | `style` | `"keypad"` | `"keypad"` or `"rose"`. |
 | `lean` | `16` | Points of travel from the press point that arm a slot. Held to 6 through 30. |
 | `break_at` | `340` | Points from the press point where the line breaks and nothing is armed. `0` never breaks. Any other value is held to at least 80. |
-| `far_at` | `86` | Points from the press point where a far slot takes over from its slot. Held to at least 40. Experimental, see below. |
+| `far_at` | `86` | Points from the press point where a far slot takes over from its slot. Held to at least 40. Experimental, see [Advanced: far slots](#advanced-far-slots-experimental). |
 
 The same keys work in a device's own ring, `[devices."<key>".action_ring]`,
 when there is no shared one. The settings app leaves a key at its default out
@@ -211,31 +211,19 @@ How it behaves:
 - A ring opened by something other than a held press (a gesture, say) stays
   open for a click.
 
-### Far slots (experimental)
-
-A slot on a rose ring may hold one `far` table of the same shape. Past
-`far_at` the line arms the far slot instead, and lets go 14 pt back inside.
-A direction with no far slot runs its slot at any distance. The keypad ignores
-far slots, and a `far` inside a `far` is rejected.
-
-```toml
-[action_ring.default.slots.BottomRight]
-label = "Return"
-action = { CustomShortcut = "Enter" }
-
-[action_ring.default.slots.BottomRight.far]
-label = "Submit"
-icon = "SelectAll"
-action = { CustomShortcut = "Cmd+Enter" }
-```
-
-This is an experiment and may change or be removed. To undo it, delete the
-`far` tables and `far_at`.
-
 ### The rocker (macOS)
 
-Hold the right button and press the left to open the ring; keep the right
-button down, move, and release it to pick.
+Opens the ring with the two buttons every mouse has:
+
+1. Hold the right button. Keep the pointer still: moving more than 6 pt here
+   starts an ordinary right drag.
+2. Press the left button as well. The ring opens. You can let the left button
+   go.
+3. With the right button still down, move toward a slot.
+4. Release the right button. The slot runs.
+
+To close the ring without running anything: on the rose, come back to the middle
+and let go; on the keypad, click the centre.
 
 ```toml
 [devices."<key>".bindings]
@@ -309,6 +297,27 @@ app_icon = "trackball"
 
 The menu-bar glyph follows the icon. The bundle must carry the icon files: a
 packaged build does, and a patched one does after step 5 above.
+
+### Advanced: far slots (experimental)
+
+A slot on a rose ring may hold one `far` table of the same shape. Past
+`far_at` the line arms the far slot instead, and lets go 14 pt back inside.
+A direction with no far slot runs its slot at any distance. The keypad ignores
+far slots, and a `far` inside a `far` is rejected.
+
+```toml
+[action_ring.default.slots.BottomRight]
+label = "Return"
+action = { CustomShortcut = "Enter" }
+
+[action_ring.default.slots.BottomRight.far]
+label = "Submit"
+icon = "SelectAll"
+action = { CustomShortcut = "Cmd+Enter" }
+```
+
+Config only: the settings app has no control for it. This is an experiment and
+may change or be removed. To undo it, delete the `far` tables and `far_at`.
 
 ## Preview images (macOS)
 
