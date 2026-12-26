@@ -13,8 +13,8 @@ no trackers and no requests to any other host. Its words come from the fork's
 | `public/film/` | The right-then-left film: a wide cut and a near-square cut for phones, each in light and dark, with a first-frame poster and a still. |
 | `public/img/` | The pictures from [`fork/screenshots`](/fork/screenshots), as WebP. |
 | `public/fonts/` | JetBrains Mono, Latin subset, with its license (`OFL.txt`). Prose uses the system font. |
-| `public/_headers` | Response headers: a content security policy that allows this origin only, and cache times. |
-| `wrangler.jsonc` | The site: a Cloudflare Worker that is only static assets, on `11mouse.com`. |
+| `public/_headers` | Response headers: a content security policy that allows this origin only, cache times, and `no-transform`, which stops the host adding its analytics script to the page. |
+| `wrangler.jsonc`, `worker.js` | The site: a Cloudflare Worker serving static assets on `11mouse.com`. Its one script runs only for `/film/*`, to answer byte-range requests, which Safari on older iPhones needs before it will play a video. |
 | `redirect/` | A second, tiny Worker: `www.11mouse.com`, `elevenmouse.com` and `www.elevenmouse.com` redirect to `https://11mouse.com`. |
 | `tools/feather.py` | Softens where a ring picture's shadow was cropped, before it becomes a WebP. |
 
