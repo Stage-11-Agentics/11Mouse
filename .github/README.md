@@ -2,6 +2,8 @@
 
 <p align="center"><b><i>more meaning per motion.</i></b></p>
 
+<p align="center"><a href="https://11mouse.com">11mouse.com</a></p>
+
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="/fork/screenshots/rocker-dark.webp"><img src="/fork/screenshots/rocker-light.webp" width="760" alt="Video: the right mouse button goes down, the left joins it and the ring opens, the left lets go, the pointer moves to a slot, and releasing the right button runs it. Then the same again at speed."></picture></p>
 
 <p align="center"><sub><i>closing a tab, slowly. then opening a new one, at full speed. orange is a button held down.</i></sub></p>
@@ -197,6 +199,9 @@ light with the system. the place you set the ring up looks like the ring.
 
 build it, install it, and configure every feature above, key by key:
 [fork/INSTALL.md](/fork/INSTALL.md).
+
+the website, [11mouse.com](https://11mouse.com), is in this repo too:
+[fork/site](/fork/site).
 
 ## branches.
 
