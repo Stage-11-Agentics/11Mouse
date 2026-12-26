@@ -475,7 +475,7 @@ dl { margin: 0; }
           </ol>
         </div>
       </div>
-      <p class="cap">a demo, drawn by this page. the tabs are pretend, and nothing on your computer changes. the ring has the app's own sizes and rules; the real one opens anywhere on your screen, over any app. inside this box the right click belongs to the demo. everywhere else on the page it is yours.</p>
+      <p class="cap">a demo, drawn by this page. the tabs are pretend, and nothing on your computer changes. the ring has the app's own sizes and rules; the real one opens anywhere on your screen, over any app. press and hold stands in for a button you bind to the ring. inside this box the right click belongs to the demo. everywhere else on the page it is yours.</p>
     </div>
   </div>
 </header>
@@ -533,7 +533,7 @@ dl { margin: 0; }
 label = "New agent"
 icon = "Terminal"
 action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
-        <p>one edit, one <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#configure">restart command</a>, and it is under your thumb. your agent can also learn your hand: a log on your own machine notes each slot you run. ask which ones you never touch, and what has earned a better spot.</p>
+        <p>one edit, one <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#configure">restart command</a>, and it is under your thumb. that is the <a href="#one-ring">ring every device shares</a>; a new one holds only the slots written into it, so your agent brings your others across first. it can also learn your hand: a log on your own machine notes each slot you run. ask which ones you never touch, and what has earned a better spot.</p>
       </div>
       <div class="a3">
         <div><span class="n">03</span><h3>your agent can build it, too.</h3></div>
@@ -578,7 +578,7 @@ action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
         <h3>right, then left.</h3>
         <p>the move in the video. we call it the rocker, and it needs only the two buttons every mouse has.</p>
         <ol class="steps">
-          <li><span>1</span><div><b>hold right.</b> nothing shows yet.</div></li>
+          <li><span>1</span><div><b>hold right.</b> nothing shows yet. keep the pointer still.</div></li>
           <li><span>2</span><div><b>add left.</b> the ring opens where you are. let the left button go.</div></li>
           <li><span>3</span><div><b>move</b> toward an action, right button still down.</div></li>
           <li><span>4</span><div><b>let go.</b> it runs.</div></li>
@@ -603,7 +603,7 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
       </div>
     </div>
     <div class="ring rule-top">
-      <div>
+      <div id="one-ring">
         <h3>one ring, every device.</h3>
         <p>one top-level <code>[action_ring]</code> in the config, and every mouse on the desk opens the same ring. change mice in the middle of the day and nothing under your hand changes.</p>
       </div>
@@ -644,8 +644,8 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
     </div>
     <figure class="wide">
         <div class="shot">
-          <img class="on-light" src="img/settings-buttons-light.webp" width="2000" height="1281" loading="lazy" alt="The settings app's Buttons page: a mouse with engineering-drawing callouts, and the inspector showing a single press and a double press for the Back button.">
-          <img class="on-dark" src="img/settings-buttons-dark.webp" width="2000" height="1281" loading="lazy" alt="The settings app's Buttons page: a mouse with engineering-drawing callouts, and the inspector showing a single press and a double press for the Back button.">
+          <img class="on-light" src="img/settings-buttons-light.webp" width="2000" height="1282" loading="lazy" alt="The settings app's Buttons page: a mouse with engineering-drawing callouts, and the inspector showing a single press and a double press for the Back button.">
+          <img class="on-dark" src="img/settings-buttons-dark.webp" width="2000" height="1282" loading="lazy" alt="The settings app's Buttons page: a mouse with engineering-drawing callouts, and the inspector showing a single press and a double press for the Back button.">
         </div>
         <figcaption class="cap">the Back button: one click undoes, a double click redoes.</figcaption>
     </figure>
@@ -665,7 +665,7 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
           <img class="on-light" src="img/settings-ring-light.webp" width="1190" height="1034" loading="lazy" alt="The Actions Ring editor: the eight slots laid out as a grid, with a readout, beside an icon picker.">
           <img class="on-dark" src="img/settings-ring-dark.webp" width="1190" height="1034" loading="lazy" alt="The Actions Ring editor: the eight slots laid out as a grid, with a readout, beside an icon picker.">
         </div>
-        <figcaption class="cap">the ring editor: pick a slot, then its action and icon.</figcaption>
+        <figcaption class="cap">the ring editor: the eight slots laid out as a grid. pick one, then its action and icon.</figcaption>
       </figure>
     </div>
   </div>

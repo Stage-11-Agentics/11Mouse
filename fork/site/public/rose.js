@@ -17,6 +17,7 @@
   var READOUT_W = 160, READOUT_H = 25, READOUT_TOP = 90, EDGE_MARGIN = 8;
   var HOLD_SHOWS = 180;   // ms before a held ring draws as held
   var HOLD_OPENS = 240;   // ms a plain press must rest before it opens the ring (touch, trackpad)
+  var STILL = 6;          // a right press that moves further than this is an ordinary right drag
 
   // Clockwise from east, the way the sector rule counts with screen Y pointing down.
   var SLOTS = [
@@ -205,11 +206,18 @@
   }
 
   // A mouse: hold right, add left. The left button may go; letting go of the right ends it.
-  var right = false, guard = 0;
+  var right = false, from = null, guard = 0;
   function onMove(e) {
     // A button let go where no release reached this page (outside the window, say) ends it quietly.
     var want = s ? (s.by === "rocker" ? 2 : 1) : right ? 2 : 0;
     if (want && typeof e.buttons === "number" && !(e.buttons & want)) { onLost(); return; }
+    if (right && !s && from) {
+      var dx = e.clientX - from[0], dy = e.clientY - from[1];
+      if (dx * dx + dy * dy > STILL * STILL) {   // as in the app: no rocker starts from a moving press
+        right = false; keys(false, false); step(0); say("Moved first: an ordinary right drag", false);
+      }
+      return;
+    }
     move(e.clientX, e.clientY);
   }
   function onUp(e) {
@@ -221,7 +229,7 @@
     } else if (e.button === 0) {
       if (s && s.by === "rocker") keys(false, true);
       else if (s && s.by === "hold") { close(true); unwatch(); }
-      else { clearTimeout(resting); if (!right) unwatch(); }
+      else { clearTimeout(resting); if (!right && !(e.buttons & 2)) unwatch(); }
     }
   }
   function onMenu(e) { if (s || right || Date.now() < guard) e.preventDefault(); }
@@ -247,11 +255,11 @@
     if (touching || s) return;
     if (right && typeof e.buttons === "number" && !(e.buttons & 2)) right = false;
     if (e.button === 2) {
-      right = true; keys(false, true); step(1); say("", false); watch();
+      right = true; from = [e.clientX, e.clientY]; keys(false, true); step(1); say("", false); watch();
     } else if (e.button === 0 && right) {
       e.preventDefault();
       keys(true, true); step(2); open(e.clientX, e.clientY, "rocker");
-    } else if (e.button === 0) {
+    } else if (e.button === 0 && !(e.buttons & 2)) {
       // No second button to hand: a press that rests opens the ring too.
       e.preventDefault();
       var x = e.clientX, y = e.clientY;
