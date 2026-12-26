@@ -77,7 +77,7 @@
   listen(phone, cut);
   paint();
 
-  // The zone cells in the strip: the zone on screen is latched.
+  // The zone words in the strip: the one whose zone is on screen is latched.
   var marks = {};
   [].slice.call(document.querySelectorAll(".zones a")).forEach(function (a) { marks[a.getAttribute("href").slice(1)] = a; });
   if ("IntersectionObserver" in window) {

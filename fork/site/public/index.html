@@ -100,19 +100,19 @@ code { font: 500 .88em/1 var(--mono); }
 @media (hover: hover) { .bk:hover::before, .bk:hover::after { opacity: 1; } }
 .bk:active > span { opacity: .55; }
 
-/* The strip: the sheet's header, with a cell for each zone. */
+/* The strip: the sheet's header, with the way to its main zones. */
 .strip { position: sticky; top: 0; z-index: 20; background: var(--surface); box-shadow: inset 0 -1px 0 var(--rule); }
 .strip .wrap { display: flex; align-items: center; gap: 18px; height: 48px; }
 .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; }
 .brand svg { width: 13px; height: 20px; flex: none; }
 .brand b { font: 700 15px/1 var(--mono); letter-spacing: .01em; }
 .tag { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.zones { display: flex; gap: 9px; }
+.zones { display: flex; gap: 6px; }
 .zones a {
-  display: grid; place-items: center; width: 22px; height: 22px; text-decoration: none;
-  font: 600 10.5px/1 var(--mono); box-shadow: inset 0 0 0 1px var(--rule-soft);
+  display: inline-flex; align-items: center; height: 24px; padding: 0 9px; text-decoration: none; white-space: nowrap;
+  font: 500 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
 }
-.zones a[aria-current] { background: var(--inv-bg); color: var(--inv-fg); box-shadow: none; }
+.zones a[aria-current] { background: var(--inv-bg); color: var(--inv-fg); }
 .seg { display: none; }
 .js .seg { display: flex; }
 .seg button {
@@ -258,12 +258,13 @@ dl { margin: 0; }
 .tb span { font: 500 10.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
 .tb .id b { font-size: 15px; letter-spacing: .01em; }
 
-@media screen and (max-width: 1040px) {
-  .zones { display: none; }
+@media screen and (max-width: 1100px) {
+  .tag { visibility: hidden; }
   h1 { font-size: 42px; }
 }
 @media screen and (max-width: 900px) {
   .wrap { padding: 0 24px; }
+  .zones { display: none; }
   .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h1" "film" "lede" "cta" "how"; padding-top: 36px; padding-bottom: 48px; }
   .film { margin-top: 28px; }
   .hero-lede { margin-top: 28px; }
@@ -320,14 +321,10 @@ dl { margin: 0; }
     </a>
     <span class="tag placard">more meaning per motion.</span>
     <div class="zones">
-      <a class="bk" href="#listen" title="Listen">A</a>
-      <a class="bk" href="#agents" title="Agents">B</a>
-      <a class="bk" href="#before-after" title="Before, after">C</a>
-      <a class="bk" href="#ring" title="The ring">D</a>
-      <a class="bk" href="#double" title="Double clicks">E</a>
-      <a class="bk" href="#settings" title="Settings app">F</a>
-      <a class="bk" href="#install" title="Install">G</a>
-      <a class="bk" href="#credit" title="Built on OpenLogi">H</a>
+      <a class="bk" href="#agents"><span>agents</span></a>
+      <a class="bk" href="#before-after"><span>before/after</span></a>
+      <a class="bk" href="#ring"><span>ring</span></a>
+      <a class="bk" href="#install"><span>install</span></a>
     </div>
     <div class="seg" role="group" aria-label="Theme">
       <button type="button" class="bk" data-theme-set="light" aria-pressed="false"><span>Light</span></button>

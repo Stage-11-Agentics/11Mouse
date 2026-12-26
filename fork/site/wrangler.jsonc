@@ -1,10 +1,14 @@
 {
-  // 11mouse.com: a static-assets Worker with no script, so every request is served
-  // straight from the edge. The account comes from CLOUDFLARE_ACCOUNT_ID at deploy time.
+  // 11mouse.com: static assets, served straight from the edge. The one script, worker.js, runs
+  // only for the films, to answer byte-range requests. The account comes from
+  // CLOUDFLARE_ACCOUNT_ID at deploy time.
   "name": "11mouse-site",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/film/*"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
