@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 11mouse: a mouse from above with its right button held. Body 44 x 68, corner 21, seam at 29,
+       scaled by 0.68 and centred on an ink tile. Orange is a button held down. -->
+  <rect width="64" height="64" fill="#111214"/>
+  <path d="M32 8.88h.68a14.28 14.28 0 0 1 14.28 14.28v5.44H32z" fill="#FF4F1F"/>
+  <rect x="17.04" y="8.88" width="29.92" height="46.24" rx="14.28" fill="none" stroke="#fff" stroke-width="3.6"/>
+  <path d="M17.04 28.6h29.92M32 8.88V28.6" fill="none" stroke="#fff" stroke-width="3.6"/>
+</svg>

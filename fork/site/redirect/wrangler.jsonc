@@ -1,0 +1,13 @@
+{
+  // The other names 11mouse answers to. Each one redirects to https://11mouse.com.
+  "name": "11mouse-redirect",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "www.11mouse.com", "custom_domain": true },
+    { "pattern": "elevenmouse.com", "custom_domain": true },
+    { "pattern": "www.elevenmouse.com", "custom_domain": true }
+  ]
+}
