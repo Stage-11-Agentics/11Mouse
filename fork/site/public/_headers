@@ -1,14 +1,20 @@
+# Every response: this origin only, and no-transform, so nothing between the server and the
+# reader rewrites the page or adds a script to it.
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 
 /fonts/*
-  Cache-Control: public, max-age=2592000
+  ! Cache-Control
+  Cache-Control: public, max-age=2592000, no-transform
 
 /film/*
-  Cache-Control: public, max-age=86400
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, no-transform
 
 /img/*
-  Cache-Control: public, max-age=86400
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, no-transform
