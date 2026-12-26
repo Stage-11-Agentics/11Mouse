@@ -144,7 +144,7 @@ code { font: 500 .88em/1 var(--mono); }
 .hero { box-shadow: inset 0 -1px 0 var(--rule); }
 .hero .wrap {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 56px; align-items: end;
-  grid-template-areas: "h1 h1" "lede cta" "film film" "how how"; padding-top: 48px; padding-bottom: 64px;
+  grid-template-areas: "h1 h1" "lede cta" "film film" "how how" "try try"; padding-top: 48px; padding-bottom: 64px;
 }
 h1 { grid-area: h1; font: 650 50px/1.06 var(--font); letter-spacing: -.03em; text-wrap: balance; }
 h1 .wm { font: 700 .9em/1 var(--mono); letter-spacing: -.02em; }
@@ -166,6 +166,71 @@ h1 .nb { white-space: nowrap; }
 .big { font: 650 30px/1.15 var(--font); letter-spacing: -.02em; }
 .prose p + p { margin-top: 14px; }
 .prose { font-size: 17px; }
+
+/* The rose, to try. Hidden until its script is ready, so a page without it shows no dead box. */
+.try { grid-area: try; display: none; margin-top: 52px; scroll-margin-top: 64px; }
+.rose-ready .try { display: block; }
+.zones a[href="#try"] { display: none; }
+.rose-ready .zones a[href="#try"] { display: inline-flex; }
+.try-g { display: grid; grid-template-columns: minmax(0, 1fr) 236px; border: 1px solid var(--rule); }
+.pad {
+  position: relative; min-height: 348px; cursor: crosshair; touch-action: pan-y;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background-image: linear-gradient(var(--rule-soft) 1px, transparent 1px), linear-gradient(90deg, var(--rule-soft) 1px, transparent 1px);
+  background-size: 24px 24px; background-position: -1px -1px;
+}
+.tabs { display: flex; background: var(--surface); box-shadow: inset 0 -1px 0 var(--rule); }
+.tabs span { display: grid; place-items: center; width: 52px; height: 36px; font: 600 11.5px/1 var(--mono); box-shadow: inset -1px 0 0 var(--rule-soft); }
+.tabs span.on { background: var(--inv-bg); color: var(--inv-fg); }
+.tabs span.none { color: var(--text-dim); }
+.page { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 34px; padding: 0 14px; background: var(--surface); box-shadow: inset 0 -1px 0 var(--rule); color: var(--text); white-space: nowrap; }
+#ran { overflow: hidden; text-overflow: ellipsis; }
+#ran.live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--accent); }
+.hint { position: absolute; left: 16px; right: 16px; top: calc(50% + 35px); transform: translateY(-50%); text-align: center; pointer-events: none; font-size: 17px; }
+.hint span { display: inline-block; padding: 12px 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule-soft); }
+.hint small { font-size: 13.5px; color: var(--text-2); }
+.try .by-touch, .try.touch .by-mouse, .try.touch .mouse { display: none; }
+.try.touch .by-touch { display: inline-block; }
+.try.open .hint { visibility: hidden; }
+.deck { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 28px 20px; border-left: 1px solid var(--rule); background: var(--surface); }
+.mouse { width: 60px; height: 90px; }
+.mouse path { fill: none; }
+.mouse path.held { fill: var(--accent); }
+.mouse .mo { fill: none; stroke: var(--ink); stroke-width: 1.7; }
+.mouse .mw { fill: var(--surface); stroke: var(--ink); stroke-width: 1.7; }
+.beats { align-self: stretch; }
+.beats li { display: flex; align-items: center; gap: 14px; height: 30px; padding: 0 10px; font: 700 12.5px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+.beats li > span { width: 9px; color: var(--text-dim); }
+.beats li b { font-weight: 700; }
+.beats li.on { background: var(--inv-bg); color: var(--inv-fg); }
+.beats li.on > span { color: var(--accent); }
+.rose-layer { position: fixed; inset: 0; z-index: 60; display: none; pointer-events: none; }
+.rose-layer.on { display: block; }
+.rose-layer svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.rose-disc { fill: var(--surface); filter: drop-shadow(0 10px 15px rgba(0, 0, 0, .10)) drop-shadow(0 4px 6px rgba(0, 0, 0, .10)); }
+.rose-wedge { fill: var(--chip); }
+.rose-wedge.pressed { fill: var(--inv-bg); }
+.rose-edge { fill: none; stroke: var(--rule); stroke-width: 1; }
+.rose-hub { fill: var(--surface); stroke: var(--rule); stroke-width: 1; }
+.rose-hub.armed { stroke: var(--accent); }
+.rose-hub.pressed { fill: var(--inv-bg); stroke: var(--inv-bg); }
+.rose-line { stroke: var(--inv-bg); stroke-width: 1.5; }
+.rose-line.armed { stroke: var(--accent); }
+.rose-line.broken { stroke: var(--text-2); stroke-dasharray: 6 5; }
+.rose-cross { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
+.rose-cross.pressed { stroke: var(--inv-fg); }
+.rose-glyph { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rose-glyph.pressed { stroke: var(--inv-fg); }
+.rose-readout {
+  position: absolute; display: flex; align-items: center; gap: 7px; width: 160px; height: 25px; padding: 0 9px;
+  background: var(--surface); color: var(--text); font: 500 10.5px/1 var(--mono); text-transform: uppercase;
+  box-shadow: inset 0 0 0 1px var(--rule), 0 10px 15px -3px rgba(0, 0, 0, .10), 0 4px 6px -4px rgba(0, 0, 0, .10);
+}
+.rose-readout.held::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 2px; background: var(--accent); }
+.rose-readout i { flex: none; width: 6px; height: 6px; background: var(--text); }
+.rose-readout i.live { background: var(--accent); }
+.rose-readout span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rose-readout b { font-weight: 500; color: var(--text-2); }
 
 /* Zones: a lettered square, the zone's name, and a rule to the edge. */
 section { padding: 72px 0; box-shadow: inset 0 -1px 0 var(--rule); }
@@ -265,12 +330,13 @@ dl { margin: 0; }
 @media screen and (max-width: 900px) {
   .wrap { padding: 0 24px; }
   .zones { display: none; }
-  .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h1" "film" "lede" "cta" "how"; padding-top: 36px; padding-bottom: 48px; }
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h1" "film" "lede" "cta" "how" "try"; padding-top: 36px; padding-bottom: 48px; }
   .film { margin-top: 28px; }
   .hero-lede { margin-top: 28px; }
   .cta { margin-top: 20px; }
   .how, .two, .split, .ring, .credit { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .how { margin-top: 44px; }
+  .try { margin-top: 44px; }
   section { padding: 56px 0; }
   .ag, .pair { grid-template-columns: minmax(0, 1fr); }
   .ag .a2 { box-shadow: inset 0 1px 0 var(--rule-soft); }
@@ -294,6 +360,12 @@ dl { margin: 0; }
   .lede { font-size: 18px; }
   .cta .btn, .cta .btn2 { width: 100%; }
   .big { font-size: 25px; }
+  .try-g { grid-template-columns: minmax(0, 1fr); }
+  .pad { min-height: 330px; }
+  .tabs span { width: auto; flex: 1; }
+  .deck { flex-direction: row; justify-content: center; padding: 18px 16px; border-left: 0; border-top: 1px solid var(--rule); }
+  .try .fig-h .opt { display: none; }
+  .beats { align-self: center; flex: 0 1 240px; }
   h2.h { font-size: 28px; }
   section { padding: 44px 0; }
   .grid > * { padding: 22px 18px 24px; }
@@ -321,6 +393,7 @@ dl { margin: 0; }
     </a>
     <span class="tag placard">more meaning per motion.</span>
     <div class="zones">
+      <a class="bk" href="#try"><span>try it</span></a>
       <a class="bk" href="#agents"><span>agents</span></a>
       <a class="bk" href="#before-after"><span>before/after</span></a>
       <a class="bk" href="#ring"><span>ring</span></a>
@@ -375,6 +448,34 @@ dl { margin: 0; }
         <p>hold the right mouse button, add the left, and a ring opens around the pointer. move toward the action you want and let go. it runs.</p>
         <p>your hand never leaves the mouse, and your eyes never leave the work. these are browser actions; yours can be anything: a shortcut, an app, a command, an agent. right-then-left is one way to open the ring, on a Mac, once you <a href="#rocker">turn it on</a>. other mouse buttons can open it too.</p>
       </div>
+    </div>
+
+    <div class="try" id="try">
+      <div class="fig-h">
+        <span class="placard">Fig. 2 · now your hand</span>
+        <span class="placard opt">a demo · the tabs are pretend</span>
+      </div>
+      <div class="try-g">
+        <div class="pad" id="pad">
+          <div class="tabs" id="tabs" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="page placard"><span id="where"></span><span id="ran" role="status"></span></div>
+          <p class="hint"><span class="by-mouse">hold the <b>right</b> button here, then add the <b>left</b>.<br><small>no second button? press and hold.</small></span><span class="by-touch"><b>press and hold</b> here, then move.</span></p>
+        </div>
+        <div class="deck">
+          <svg class="mouse" viewBox="0 0 48 72" aria-hidden="true">
+            <path id="key-l" d="M24 2h-1A21 21 0 0 0 2 23v8h22z"/><path id="key-r" d="M24 2h1a21 21 0 0 1 21 21v8H24z"/>
+            <rect class="mo" x="2" y="2" width="44" height="68" rx="21"/><path class="mo" d="M2 31h44M24 2v29"/>
+            <rect class="mw" x="20.4" y="11" width="7.2" height="12" rx="3.6"/>
+          </svg>
+          <ol class="beats" id="steps">
+            <li><span>1</span><b class="by-mouse">hold right</b><b class="by-touch">press and hold</b></li>
+            <li><span>2</span><b class="by-mouse">add left</b><b class="by-touch">the ring opens</b></li>
+            <li><span>3</span><b>move</b></li>
+            <li><span>4</span><b>let go</b></li>
+          </ol>
+        </div>
+      </div>
+      <p class="cap">a demo, drawn by this page. the tabs are pretend, and nothing on your computer changes. the ring has the app's own sizes and rules; the real one opens anywhere on your screen, over any app. inside this box the right click belongs to the demo. everywhere else on the page it is yours.</p>
     </div>
   </div>
 </header>
@@ -638,5 +739,6 @@ cargo run -p openlogi-desktop</code></pre>
 </footer>
 
 <script src="site.js" defer></script>
+<script src="rose.js" defer></script>
 </body>
 </html>

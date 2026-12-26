@@ -10,6 +10,7 @@ no trackers and no requests to any other host. Its words come from the fork's
 |---|---|
 | `public/` | Everything that is served. `index.html` holds the page and its styles. |
 | `public/theme.js`, `public/site.js` | The theme (system by default, with a Light / Dark switch) and the film. |
+| `public/rose.js` | The rose to try, under the film: a demo with pretend tabs. It keeps the app's own numbers and rules from `crates/openlogi-overlay/src/rose.rs`; if those change, change them here. |
 | `public/film/` | The right-then-left film: a wide cut and a near-square cut for phones, each in light and dark, with a first-frame poster and a still. |
 | `public/img/` | The pictures from [`fork/screenshots`](/fork/screenshots), as WebP. |
 | `public/fonts/` | JetBrains Mono, Latin subset, with its license (`OFL.txt`). Prose uses the system font. |
