@@ -206,7 +206,12 @@
 
   // A mouse: hold right, add left. The left button may go; letting go of the right ends it.
   var right = false, guard = 0;
-  function onMove(e) { move(e.clientX, e.clientY); }
+  function onMove(e) {
+    // A button let go where no release reached this page (outside the window, say) ends it quietly.
+    var want = s ? (s.by === "rocker" ? 2 : 1) : right ? 2 : 0;
+    if (want && typeof e.buttons === "number" && !(e.buttons & want)) { onLost(); return; }
+    move(e.clientX, e.clientY);
+  }
   function onUp(e) {
     if (e.button === 2) {
       right = false;
@@ -240,6 +245,7 @@
   pad.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   pad.addEventListener("mousedown", function (e) {
     if (touching || s) return;
+    if (right && typeof e.buttons === "number" && !(e.buttons & 2)) right = false;
     if (e.button === 2) {
       right = true; keys(false, true); step(1); say("", false); watch();
     } else if (e.button === 0 && right) {

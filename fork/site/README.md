@@ -18,6 +18,7 @@ no trackers and no requests to any other host. Its words come from the fork's
 | `wrangler.jsonc`, `worker.js` | The site: a Cloudflare Worker serving static assets on `11mouse.com`. Its one script runs only for `/film/*`, to answer byte-range requests, which Safari on older iPhones needs before it will play a video. |
 | `redirect/` | A second, tiny Worker: `www.11mouse.com`, `elevenmouse.com` and `www.elevenmouse.com` redirect to `https://11mouse.com`. |
 | `tools/feather.py` | Softens where a ring picture's shadow was cropped, before it becomes a WebP. |
+| `tools/og.py` | Draws the share image (`public/og.png`) and the touch icon. |
 
 ## Look at it
 
