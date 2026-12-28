@@ -60,10 +60,10 @@ most of it still crosses one keystroke at a time. every reach for the keyboard,
 every hunt for the right window, is intent lost on the way. widening that
 channel is the most important work there is at the desk.
 
-**11mouse makes the mouse under your hand a high-bandwidth line to your
-agents.** eight or more actions in one motion, picked by direction. start an agent,
-jump to the one waiting on you, dictate, send. the hand moves, the thought
-lands, and you never left the work.
+**11mouse is a high-bandwidth line from human minds to digital minds.** eight
+or more actions in one motion, picked by direction: a shortcut, an app, a
+command, whatever you reach for most. the hand moves, the thought lands, and
+you never left the work.
 
 **and it is built to be reshaped, by you or by your agent.** every action, every
 button, the ring's shape, a different ring for each app: change any of it. do it yourself in the settings app, or tell your agent what you keep reaching
@@ -219,7 +219,7 @@ all credit for OpenLogi goes to AprilNEA and its contributors.
 
 ---
 
-*Stage 11 builds the channel wider. a faster, smoother, more beautiful exchange between people, the devices in their hands, and their machines. less ceremony between intent and act. bandwidth in both directions.*
+*Stage 11 builds glass: the final layer of software between the human and the machine. we build it to make the channel wider. a faster, smoother, more beautiful exchange between people, the devices in their hands, and their machines. less ceremony between intent and act. bandwidth in both directions.*
 
 *a ring under the thumb is a small piece of that. we start where the hand already is.*
 
