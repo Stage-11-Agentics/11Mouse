@@ -60,10 +60,10 @@ most of it still crosses one keystroke at a time. every reach for the keyboard,
 every hunt for the right window, is intent lost on the way. widening that
 channel is the most important work there is at the desk.
 
-**11mouse is a high-bandwidth line from human minds to digital minds.** eight
-or more actions in one motion, picked by direction: a shortcut, an app, a
-command, whatever you reach for most. the hand moves, the thought lands, and
-you never left the work.
+**11mouse is an upgrade to your mouse: better interaction from human to
+digital minds.** eight or more actions in one motion, picked by direction: a
+shortcut, an app, a command, whatever you reach for most. the hand moves, the
+thought lands, and you never left the work.
 
 **and it is built to be reshaped, by you or by your agent.** every action, every
 button, the ring's shape, a different ring for each app: change any of it. do it yourself in the settings app, or tell your agent what you keep reaching
