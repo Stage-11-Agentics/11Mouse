@@ -41,7 +41,7 @@ def share(rose_png):
     d.rounded_rectangle((x, y, x + w, y + h), r, outline=INK, width=round(sw))
     d.text((176 * ss, 201 * ss), '11mouse', font=bold(74), fill=INK, anchor='lm')
     d.text((84 * ss, 300 * ss), 'more meaning per motion.', font=med(30), fill=INK, anchor='lm')
-    for i, line in enumerate(['a high-bandwidth line', 'from your hand to your agents.']):
+    for i, line in enumerate(['a high-bandwidth line from', 'human minds to digital minds.']):
         d.text((84 * ss, (372 + i * 40) * ss), line, font=med(25), fill=INK, anchor='lm')
     d.rectangle((84 * ss, 486 * ss, 96 * ss, 498 * ss), fill=ORANGE)
     d.text((112 * ss, 492 * ss), 'BUILT ON OPENLOGI  \u00b7  OPEN SOURCE  \u00b7  MACOS', font=med(15), fill=INK, anchor='lm')
