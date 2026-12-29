@@ -249,12 +249,6 @@ h3 { font: 650 20px/1.25 var(--font); letter-spacing: -.012em; margin-bottom: 10
 .pair > * + * { box-shadow: inset 1px 0 0 var(--rule-soft); }
 
 /* Agents */
-.ag { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.ag .a2 { box-shadow: inset 1px 0 0 var(--rule-soft); }
-.ag .a3 { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); box-shadow: inset 0 1px 0 var(--rule-soft); }
-.ag .a3 p { padding-left: 28px; }
-.rows li { padding: 10px 0; box-shadow: inset 0 1px 0 var(--rule-soft); }
-.rows li:last-child { padding-bottom: 0; }
 .say { margin: 4px 0 18px; padding: 13px 15px; font: 500 14px/1.5 var(--mono); background: var(--field); box-shadow: inset 0 0 0 1px var(--rule-soft); }
 .say i { font-style: normal; color: var(--text-dim); margin-right: 6px; }
 pre {
@@ -289,9 +283,10 @@ pre + p, .say + .lab { margin-top: 16px; }
 .far img { width: 190px; }
 .rule-top { margin-top: 56px; padding-top: 44px; box-shadow: inset 0 1px 0 var(--rule-soft); }
 
-/* Double clicks, settings */
+/* Two-column sections: agents, install */
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; margin-top: 30px; }
 .split p + p { margin-top: 14px; }
+.split h2.h { text-wrap: balance; }
 
 /* Install and the limits */
 .spec { box-shadow: inset 0 0 0 1px var(--rule); }
@@ -331,10 +326,7 @@ dl { margin: 0; }
   .how { margin-top: 44px; }
   .try { margin-top: 44px; }
   section { padding: 56px 0; }
-  .ag, .pair { grid-template-columns: minmax(0, 1fr); }
-  .ag .a2 { box-shadow: inset 0 1px 0 var(--rule-soft); }
-  .ag .a3 { grid-column: auto; display: block; }
-  .ag .a3 p { padding-left: 0; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
   .pair > * + * { box-shadow: inset 0 1px 0 var(--rule-soft); }
   .rule-top { margin-top: 44px; padding-top: 36px; }
   .tb { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -584,22 +576,12 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
 <section id="agents" aria-labelledby="agents-h">
   <div class="wrap">
     <div class="zh"><span class="sq">D</span><span class="zn">Agents</span><span class="zr"></span></div>
-    <h2 class="h" id="agents-h">agent-native, end to end.</h2>
-    <p class="sub">most mouse software assumes a person clicking through settings. 11mouse assumes a person and their agents.</p>
-    <div class="grid ag">
-      <div class="a1">
-        <span class="n">01</span>
-        <h3>your agents, one motion away.</h3>
-        <ul class="rows">
-          <li><b>start one, or answer one.</b> a slot opens a new agent, or jumps to the one waiting on you.</li>
-          <li><b>talk to one.</b> dictate from one slot, send from another. no keyboard in the middle.</li>
-          <li><b>run anything.</b> if an agent can start it from a terminal, it can sit under your thumb: a deploy, a test run, a script it wrote a minute ago.</li>
-          <li><b>a ring for each app.</b> agent controls over your terminal, tabs over your browser.</li>
-        </ul>
+    <div class="split" style="margin-top:0">
+      <div>
+        <h2 class="h" id="agents-h">say it, and your agent sets it up.</h2>
+        <p class="sub">most mouse software assumes a person clicking through settings. 11mouse assumes a person and their agents.</p>
       </div>
-      <div class="a2">
-        <span class="n">02</span>
-        <h3>say it, and your agent sets it up.</h3>
+      <div>
         <span class="lab placard">you say</span>
         <p class="say"><i aria-hidden="true">&gt;</i>put "new agent" at the top of my ring.</p>
         <span class="lab placard">this is the whole change</span>
@@ -607,11 +589,8 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
 label = "New agent"
 icon = "Terminal"
 action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
-        <p>one edit, one <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#configure">restart command</a>, and it is under your thumb. that is the <a href="#one-ring">ring every device shares</a>; a new one holds only the slots written into it, so your agent brings your others across first. it can also learn your hand: a log on your own machine notes each slot you run. ask which ones you never touch, and what has earned a better spot.</p>
-      </div>
-      <div class="a3">
-        <div><span class="n">03</span><h3>your agent can build it, too.</h3></div>
-        <p>agents built 11mouse with a human operator. one command draws the ring straight to an image, so an agent sees its own work with no window and no mouse. a mock agent stands in for real devices. <code>AGENTS.md</code> and a set of skills ship with the code.</p>
+        <p>one edit, one <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#configure">restart command</a>, and it is under your thumb. that is the <a href="#one-ring">ring every device shares</a>; a new one holds only the slots written into it, so your agent brings your others across first.</p>
+        <p>it can also learn your hand: a log on your own machine notes each slot you run. ask which ones you never touch, and what has earned a better spot.</p>
       </div>
     </div>
   </div>
