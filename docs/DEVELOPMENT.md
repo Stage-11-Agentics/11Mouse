@@ -13,7 +13,7 @@ build instructions, see the [README](../README.md).
   used when several are installed.
 - Linux: system libraries — on Debian/Ubuntu:
   `sudo apt-get install libudev-dev gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev pkg-config`
-- `uv` for packaging (`brew install uv`; it runs a pinned `dmgbuild`); `cargo-bundle` is
+- `uv` for packaging (`brew install uv`; it runs the disk image layout script); `cargo-bundle` is
   installed automatically by `cargo run -p xtask -- macos bundle`
 
 ## Building from source
@@ -325,7 +325,7 @@ Environment overrides:
 - `OPENLOGI_SIGN_IDENTITY=<identity>` — codesign the `.app` and `.dmg` with the
   given Developer ID.
 
-The disk image's layout is `fork/brand/dmg-settings.py` and its background
+The disk image's layout is `fork/brand/dmg-layout.py` and its background
 `fork/brand/dmg-background.tiff`. 11mouse's own releases, signed, notarized and
 universal, are cut with one command: [fork/release](../fork/release/README.md).
 

@@ -54,7 +54,7 @@ in
       shellcheck
       shfmt
     ]
-    # uv runs the pinned dmgbuild that makes the macOS disk image.
+    # uv runs the script that lays out the macOS disk image.
     ++ pkgs.lib.optionals pkgs.stdenv.isDarwin [ uv ]
     # The Linux build and GUI runtime use these libraries directly; declare
     # them instead of relying on transitive packages or the host environment.

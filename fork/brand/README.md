@@ -15,5 +15,5 @@ Regenerate (needs JetBrains Mono installed), from the repository root:
 
     swiftc -O fork/brand/draw.swift -o /tmp/11mouse-draw && /tmp/11mouse-draw fork/brand
 - `fonts/`: JetBrains Mono, shipped inside the app under its own licence (`fonts/OFL.txt`).
-- `dmg-settings.py`: where the icons sit in the disk image window.
+- `dmg-layout.py`: where the icons sit in the disk image window.
 - `rename-strings.sh`: puts the name 11mouse back into the locale catalogs after a rebase.
