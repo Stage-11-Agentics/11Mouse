@@ -48,8 +48,7 @@ python3 fork/site/tools/feather.py fork/screenshots/rose-light.png /tmp/rose-lig
 cwebp -lossless -z 9 -exact /tmp/rose-light.png -o fork/site/public/img/rose-light.webp
 ```
 
-The two settings-app pictures are resized instead: `cwebp -q 86 -resize 2000 0`. The film's
-frames are composed from the overlay's own offscreen renders
+The film's frames are composed from the overlay's own offscreen renders
 ([`fork/preview/render.sh`](/fork/preview/render.sh)), on the page's sheet colours
 (`#FFFFFF` and `#111214`), so the film sits flush on the page in both themes.
 
