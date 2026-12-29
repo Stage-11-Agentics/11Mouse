@@ -1285,7 +1285,13 @@ extern "C" fn will_finish_launching(_this: &mut Object, _: Sel, _: id) {
 extern "C" fn did_finish_launching(this: &mut Object, _: Sel, _: id) {
     unsafe {
         let app: id = msg_send![APP_CLASS, sharedApplication];
-        app.setActivationPolicy_(NSApplicationActivationPolicyRegular);
+        // 11mouse: an app whose Info.plist sets LSUIElement starts out as an
+        // accessory (1). Making it regular first, for its own code to undo a
+        // moment later, is long enough for the Dock to list it as a recent app.
+        let policy: isize = msg_send![app, activationPolicy];
+        if policy != 1 {
+            app.setActivationPolicy_(NSApplicationActivationPolicyRegular);
+        }
 
         let notification_center: *mut Object =
             msg_send![class!(NSNotificationCenter), defaultCenter];
