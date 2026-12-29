@@ -3,6 +3,8 @@
 #
 #   fork/release/release.sh 1.0.1                 build, sign, notarize, publish
 #   fork/release/release.sh 1.0.1 --no-publish    the same files, kept local
+#   fork/release/release.sh 1.0.1 --publish-built publish the files that made,
+#                                                 byte for byte, no rebuild
 #   fork/release/release.sh 1.0.1 --rehearse URL  a test build that updates from
 #                                                 URL, with a throwaway key
 #
@@ -15,11 +17,12 @@ die() { echo "release: $*" >&2; exit 1; }
 say() { printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 version="${1:-}"; shift || true
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: release.sh <x.y.z> [--no-publish | --rehearse <base url>]"
-publish=1 feed=""
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: release.sh <x.y.z> [--no-publish | --publish-built | --rehearse <base url>]"
+publish=1 feed="" build=1
 case "${1:-}" in
   "") ;;
   --no-publish) publish=0 ;;
+  --publish-built) build=0 ;;
   --rehearse) publish=0; feed="${2:?--rehearse needs the base url the test feed is served from}" ;;
   *) die "unknown option $1" ;;
 esac
@@ -48,44 +51,55 @@ if [[ $publish -eq 1 ]]; then
 fi
 
 out="${ELEVENMOUSE_DIST:-target/11mouse-dist}/$version${feed:+-rehearsal}"
-/bin/rm -rf "$out"; mkdir -p "$out"
-
-say "export $version from ${commit:0:12}"
 tree="$(mktemp -d "${TMPDIR:-/tmp}/11mouse-export.XXXXXX")"
 trap '/bin/rm -rf "$tree"' EXIT
-git archive "$commit" | tar -x -C "$tree"
-[[ -z "$feed" ]] || "$tree/fork/release/set-version.sh" "$version" "$tree"
-# A rehearsal never shares a folder with a release, and one run at a time owns
-# each: two builds in one tree could sign one's app with the other's key.
-work="scratch/11mouse-release/$([[ -n "$feed" ]] && echo rehearsal || echo release)"
-owner="$(whoami) pid $$ since $(date '+%Y-%m-%d %H:%M')"
-# shellcheck disable=SC2029  # expanded here on purpose
-ssh "$BUILD_HOST" "mkdir -p $work/tree && mkdir $work/lock && echo '$owner' >$work/lock/owner" 2>/dev/null \
-  || die "another run holds $work/lock on the build host ($(ssh "$BUILD_HOST" "cat $work/lock/owner" 2>/dev/null)); if it is gone, delete that folder"
-# shellcheck disable=SC2029
-# An interrupted run leaves its build going on the host, and the lock with it.
-unlock_tree() {
-  /bin/rm -rf "$tree"
+
+if [[ $build -eq 0 ]]; then
+  [[ -f "$out/commit.txt" ]] || die "nothing built in $out; run --no-publish first"
+  # What was tested has to be what the tag points at, the site's pages aside.
+  git diff --quiet "$(cat "$out/commit.txt")" "$commit" -- . ':!fork/site' \
+    || die "the code changed since $out was built; build it again"
+  (cd "$out" && shasum -a 256 -c SHA256SUMS)
+  minisign -V -q -p fork/release/11mouse.pub -m "$out/11mouse-macos-universal.dmg" \
+    || die "$out is not signed with the release key"
+else
+  /bin/rm -rf "$out"; mkdir -p "$out"
+  say "export $version from ${commit:0:12}"
+  git archive "$commit" | tar -x -C "$tree"
+  [[ -z "$feed" ]] || "$tree/fork/release/set-version.sh" "$version" "$tree"
+  # A rehearsal never shares a folder with a release, and one run at a time owns
+  # each: two builds in one tree could sign one's app with the other's key.
+  work="scratch/11mouse-release/$([[ -n "$feed" ]] && echo rehearsal || echo release)"
+  owner="$(whoami) pid $$ since $(date '+%Y-%m-%d %H:%M')"
+  # shellcheck disable=SC2029  # expanded here on purpose
+  ssh "$BUILD_HOST" "mkdir -p $work/tree && mkdir $work/lock && echo '$owner' >$work/lock/owner" 2>/dev/null \
+    || die "another run holds $work/lock on the build host ($(ssh "$BUILD_HOST" "cat $work/lock/owner" 2>/dev/null)); if it is gone, delete that folder"
   # shellcheck disable=SC2029
-  ssh "$BUILD_HOST" "pid=\$(cat $work/lock/build.pid 2>/dev/null); if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo \"the build is still running there (pid \$pid)\" >&2; else /bin/rm -rf $work/lock; fi"
-}
-trap unlock_tree EXIT
-# By content, not by time: a file that did not change keeps its age on the
-# build host, so cargo rebuilds only what did.
-rsync -rlpc --delete --exclude /target --exclude /crates/openlogi-desktop/assets \
-  "$tree/" "$BUILD_HOST:$work/tree/"
+  # An interrupted run leaves its build going on the host, and the lock with it.
+  unlock_tree() {
+    /bin/rm -rf "$tree"
+    # shellcheck disable=SC2029
+    ssh "$BUILD_HOST" "pid=\$(cat $work/lock/build.pid 2>/dev/null); if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo \"the build is still running there (pid \$pid)\" >&2; else /bin/rm -rf $work/lock; fi"
+  }
+  trap unlock_tree EXIT
+  # By content, not by time: a file that did not change keeps its age on the
+  # build host, so cargo rebuilds only what did.
+  rsync -rlpc --delete --exclude /target --exclude /crates/openlogi-desktop/assets \
+    "$tree/" "$BUILD_HOST:$work/tree/"
 
-say "build, sign and notarize on the build host"
-quoted="$(printf '%q ' env VERSION="$version" TAG="$tag" COMMIT="$commit" REHEARSAL_FEED="$feed" \
-  SIGN_IDENTITY="$SIGN_IDENTITY" NOTARY_PROFILE="$NOTARY_PROFILE" \
-  SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}" SIGN_KEYCHAIN_HELPER="${SIGN_KEYCHAIN_HELPER:-}" \
-  bash fork/release/build.sh)"
-# shellcheck disable=SC2029
-ssh "$BUILD_HOST" "cd $work/tree && $quoted"
+  say "build, sign and notarize on the build host"
+  quoted="$(printf '%q ' env VERSION="$version" TAG="$tag" COMMIT="$commit" REHEARSAL_FEED="$feed" \
+    SIGN_IDENTITY="$SIGN_IDENTITY" NOTARY_PROFILE="$NOTARY_PROFILE" \
+    SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}" SIGN_KEYCHAIN_HELPER="${SIGN_KEYCHAIN_HELPER:-}" \
+    bash fork/release/build.sh)"
+  # shellcheck disable=SC2029
+  ssh "$BUILD_HOST" "cd $work/tree && $quoted"
 
-say "fetch the files"
-rsync -a "$BUILD_HOST:$work/tree/target/dist/" "$out/"
-(cd "$out" && shasum -a 256 -c SHA256SUMS)
+  say "fetch the files"
+  rsync -a "$BUILD_HOST:$work/tree/target/dist/" "$out/"
+  (cd "$out" && shasum -a 256 -c SHA256SUMS)
+  echo "$commit" >"$out/commit.txt"
+fi
 
 if [[ $publish -eq 1 ]]; then
   say "publish $tag"

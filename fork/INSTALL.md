@@ -341,8 +341,9 @@ the app opens on the Devices page.
 ## Leak check (macOS)
 
 The fork vendors `gpui-pre-macos` 0.3.4 at `vendor/gpui-pre-macos`
-(`[patch.crates-io]` in the root `Cargo.toml`, Apache-2.0) with one change: a
-closed window now frees its view and its Metal layer. To check it:
+(`[patch.crates-io]` in the root `Cargo.toml`, Apache-2.0) with two changes: a
+closed window now frees its view and its Metal layer, and a helper with no Dock
+icon no longer appears there for a moment at launch. To check the first:
 
 ```sh
 cargo build --release -p openlogi-overlay --example window_churn

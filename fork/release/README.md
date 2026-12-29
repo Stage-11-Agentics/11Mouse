@@ -8,7 +8,9 @@ fork/release/release.sh 1.0.1            # build, sign, notarize, publish, check
 The second command is the release. It refuses a dirty tree, a commit that is not
 the head of `stage11-ring` on GitHub, a version the manifests do not carry, and a
 tag that already exists. `--no-publish` stops with the files in
-`target/11mouse-dist/<version>/`. Each run adds a line with its time, step by
+`target/11mouse-dist/<version>/`, and `--publish-built` then publishes those same
+files without rebuilding, as long as nothing but the site changed since (it needs
+`minisign` on your own machine too). Each run adds a line with its time, step by
 step, to `release-times.tsv` beside the settings file.
 
 ## How an installed app updates
