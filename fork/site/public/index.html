@@ -136,9 +136,6 @@ code { font: 500 .88em/1 var(--mono); }
 .btn svg { flex: none; }
 
 /* Status squares: filled is on, outline is absent. Always with a word. */
-.st { display: inline-block; flex: none; width: 8px; height: 8px; background: var(--ink); }
-.st.none { background: none; box-shadow: inset 0 0 0 1px var(--text-dim); }
-.st.live { background: var(--accent); }
 
 /* Hero: the claim, then the film. */
 .hero { box-shadow: inset 0 -1px 0 var(--rule); }
@@ -149,18 +146,17 @@ code { font: 500 .88em/1 var(--mono); }
 h1 { grid-area: h1; font: 650 50px/1.06 var(--font); letter-spacing: -.03em; text-wrap: balance; }
 h1 .wm { font: 700 .9em/1 var(--mono); letter-spacing: -.02em; }
 h1 .l2 { display: block; }
-.hero-lede { grid-area: lede; margin-top: 22px; }
-.lede { font: 400 20px/1.4 var(--font); max-width: 460px; }
-.meta { margin-top: 12px; }
-.meta .st { margin-right: 6px; }
+.lede { grid-area: lede; align-self: center; margin-top: 22px; font: 500 30px/1.15 var(--font); letter-spacing: -.02em; }
 .cta { grid-area: cta; display: flex; flex-wrap: wrap; gap: 16px; margin-top: 22px; }
-.film { grid-area: film; margin-top: 40px; }
-.fig-h { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 24px; margin-bottom: 10px; }
-.fig-h button {
-  width: 58px; height: 22px; padding: 0; border: 0; border-radius: 0; cursor: pointer; background: none; color: var(--text);
+.film { grid-area: film; margin-top: 40px; display: grid; grid-template-columns: minmax(0, 1fr) 58px; column-gap: 16px; align-items: start; }
+.film video { grid-column: 1 / -1; }
+.film button {
+  margin-top: 11px; width: 58px; height: 22px; padding: 0; border: 0; border-radius: 0; cursor: pointer; background: none; color: var(--text);
   font: 500 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; box-shadow: inset 0 0 0 1px var(--rule-soft);
 }
 .film video { width: 100%; aspect-ratio: 1520 / 680; background: var(--surface); }
+.film .cap { grid-column: 1; grid-row: 2; }
+.film button { grid-column: 2; grid-row: 2; }
 .cap { margin-top: 12px; font: 400 14px/1.5 var(--font); color: var(--text-2); }
 .how { grid-area: how; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; margin-top: 52px; }
 .big { font: 650 30px/1.15 var(--font); letter-spacing: -.02em; }
@@ -234,14 +230,9 @@ h1 .l2 { display: block; }
 
 /* Zones: a lettered square, the zone's name, and a rule to the edge. */
 section { padding: 72px 0; box-shadow: inset 0 -1px 0 var(--rule); }
-.zh { display: flex; align-items: center; gap: 12px; margin-bottom: 30px; }
-.zh .sq { display: grid; place-items: center; width: 20px; height: 20px; background: var(--inv-bg); color: var(--inv-fg); font: 700 11px/1 var(--mono); }
-.zh .zn { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.zh .zr { flex: 1; height: 1px; background: var(--rule); }
 h2.h { font: 650 34px/1.12 var(--font); letter-spacing: -.024em; }
 .sub { margin-top: 12px; max-width: 700px; font-size: 18px; line-height: 1.5; }
 h3 { font: 650 20px/1.25 var(--font); letter-spacing: -.012em; margin-bottom: 10px; }
-.n { display: block; margin-bottom: 14px; font: 600 11.5px/1 var(--mono); color: var(--text-2); }
 .two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
 .grid { display: grid; box-shadow: inset 0 0 0 1px var(--rule); margin-top: 36px; }
 .grid > * { padding: 28px 28px 30px; min-width: 0; }
@@ -255,8 +246,7 @@ pre {
   padding: 14px 15px; overflow-x: auto; font: 500 13px/1.65 var(--mono); tab-size: 2;
   background: var(--field); box-shadow: inset 0 0 0 1px var(--rule-soft);
 }
-.lab { display: block; margin: 0 0 6px; }
-pre + p, .say + .lab { margin-top: 16px; }
+pre + p { margin-top: 16px; }
 
 /* Before, after */
 .ba { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -286,6 +276,7 @@ pre + p, .say + .lab { margin-top: 16px; }
 /* Two-column sections: agents, install */
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; margin-top: 30px; }
 .split p + p, .split ol + p { margin-top: 14px; }
+.split p + pre { margin-top: 8px; }
 .split h2.h { text-wrap: balance; }
 
 /* Install and the limits */
@@ -318,9 +309,9 @@ dl { margin: 0; }
 @media screen and (max-width: 900px) {
   .wrap { padding: 0 24px; }
   .zones { display: none; }
-  .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h1" "film" "lede" "cta" "how" "try"; padding-top: 36px; padding-bottom: 48px; }
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h1" "lede" "film" "cta" "how" "try"; padding-top: 36px; padding-bottom: 48px; }
   .film { margin-top: 28px; }
-  .hero-lede { margin-top: 28px; }
+  .lede { margin-top: 16px; font-size: 26px; }
   .cta { margin-top: 20px; }
   .how, .two, .split, .ring, .credit { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .how { margin-top: 44px; }
@@ -342,14 +333,13 @@ dl { margin: 0; }
   .hero .wrap { padding-top: 26px; }
   .film { margin-top: 22px; }
   .film video { aspect-ratio: 760 / 848; }
-  .lede { font-size: 18px; }
+  .lede { margin-top: 14px; font-size: 23px; }
   .cta .btn, .cta .btn2 { width: 100%; }
   .big { font-size: 25px; }
   .try-g { grid-template-columns: minmax(0, 1fr); }
   .pad { min-height: 330px; }
   .tabs span { width: auto; flex: 1; }
   .deck { flex-direction: row; justify-content: center; padding: 18px 16px; border-left: 0; border-top: 1px solid var(--rule); }
-  .try .fig-h .opt { display: none; }
   .beats { align-self: center; flex: 0 1 240px; }
   h2.h { font-size: 28px; }
   section { padding: 44px 0; }
@@ -396,10 +386,7 @@ dl { margin: 0; }
   <div class="wrap">
     <h1><span class="wm">11mouse</span> is an upgrade to your mouse: <span class="l2">better interaction from human to digital minds.</span></h1>
 
-    <div class="hero-lede">
-      <p class="lede">eight or more actions in one motion, reshaped by you or by your agent.</p>
-      <p class="meta placard"><span class="st live"></span> macOS 13 or later · free · open source</p>
-    </div>
+    <p class="lede">more meaning per motion.</p>
     <div class="cta">
         <a class="btn bk rest" href="https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg">
           <span>download for macOS</span>
@@ -409,10 +396,6 @@ dl { margin: 0; }
     </div>
 
     <figure class="film">
-      <div class="fig-h">
-        <span class="placard">Fig. 1 · right, then left</span>
-        <button type="button" class="bk" id="film-toggle" hidden>Pause</button>
-      </div>
       <video id="film" autoplay muted loop playsinline preload="auto"
              aria-label="The right mouse button goes down, the left joins it and the ring opens, the left lets go, the pointer moves to a slot, and releasing the right button runs it. Then the same again at speed.">
         <source src="film/rocker-light.mp4" type="video/mp4" media="(min-width: 641px) and (prefers-color-scheme: light)">
@@ -421,6 +404,7 @@ dl { margin: 0; }
         <source src="film/rocker-phone-light.mp4" type="video/mp4" media="(max-width: 640px)">
         <source src="film/rocker-light.mp4" type="video/mp4">
       </video>
+      <button type="button" class="bk" id="film-toggle" hidden>Pause</button>
       <figcaption class="cap">closing a tab, slowly. then opening a new one, at full speed. orange is a button held down.</figcaption>
     </figure>
 
@@ -433,10 +417,6 @@ dl { margin: 0; }
     </div>
 
     <div class="try" id="try">
-      <div class="fig-h">
-        <span class="placard">Fig. 2 · now your hand</span>
-        <span class="placard opt">a demo · the tabs are pretend</span>
-      </div>
       <div class="try-g">
         <div class="pad" id="pad">
           <div class="tabs" id="tabs" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -466,7 +446,6 @@ dl { margin: 0; }
 
 <section id="listen" aria-labelledby="listen-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">A</span><span class="zn">Listen</span><span class="zr"></span></div>
     <div class="two">
       <h2 class="big" id="listen-h">intelligence is abundant now. what is scarce is the channel from you to it.</h2>
       <div class="prose">
@@ -476,12 +455,10 @@ dl { margin: 0; }
     </div>
     <div class="grid pair">
       <div>
-        <span class="n">01</span>
         <h3>better interaction, from human to digital minds.</h3>
         <p>eight or more actions in one motion, picked by direction: a shortcut, an app, a command, whatever you reach for most. the hand moves, the thought lands, and you never left the work.</p>
       </div>
       <div>
-        <span class="n">02</span>
         <h3>built to be reshaped, by you or by your agent.</h3>
         <p>every action, every button, the ring's shape, a different ring for each app: change any of it. do it yourself in the settings app, or tell your agent what you keep reaching for and let it edit the one plain text file that holds it all. the interface bends to the operator, and an operator who never has to stop and reach stays in flow.</p>
       </div>
@@ -491,7 +468,6 @@ dl { margin: 0; }
 
 <section id="before-after" aria-labelledby="ba-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">B</span><span class="zn">Before, after</span><span class="zr"></span></div>
     <h2 class="h" id="ba-h">before, after.</h2>
     <p class="sub">the ring in the video is the <b>rose</b>, our redesign of the Actions Ring in OpenLogi, the open-source mouse app 11mouse is built on. here it is beside the ring we started from.</p>
     <p class="note">both hold the same eight actions in the same places. clockwise from the top: reload, new tab, next tab, forward, reopen tab, close tab, previous tab, back. in each picture, <b>new tab</b> is the one picked.</p>
@@ -517,7 +493,6 @@ dl { margin: 0; }
 
 <section id="ring" aria-labelledby="ring-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">C</span><span class="zn">The ring</span><span class="zr"></span></div>
     <h2 class="h" id="ring-h">the ring.</h2>
     <div class="ring">
       <div id="rocker">
@@ -572,16 +547,14 @@ RockerRightLeft = "ShowActionsRing"</code></pre>
 
 <section id="agents" aria-labelledby="agents-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">D</span><span class="zn">Agents</span><span class="zr"></span></div>
     <div class="split" style="margin-top:0">
       <div>
         <h2 class="h" id="agents-h">say it, and your agent sets it up.</h2>
         <p class="sub">most mouse software assumes a person clicking through settings. 11mouse assumes a person and their agents.</p>
       </div>
       <div>
-        <span class="lab placard">you say</span>
         <p class="say"><i aria-hidden="true">&gt;</i>put "new agent" at the top of my ring.</p>
-        <span class="lab placard">this is the whole change</span>
+        <p>this is the whole change:</p>
 <pre><code>[action_ring.default.slots.Top]
 label = "New agent"
 icon = "Terminal"
@@ -595,7 +568,6 @@ action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
 
 <section id="install" aria-labelledby="install-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">E</span><span class="zn">Install</span><span class="zr"></span></div>
     <h2 class="h" id="install-h">install.</h2>
     <div class="split">
       <div>
@@ -629,7 +601,6 @@ action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
 
 <section id="credit" aria-labelledby="credit-h">
   <div class="wrap">
-    <div class="zh"><span class="sq">F</span><span class="zn">Credit</span><span class="zr"></span></div>
     <h2 class="h" id="credit-h">built on OpenLogi.</h2>
     <div class="credit">
       <div>
