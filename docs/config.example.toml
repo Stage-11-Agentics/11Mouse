@@ -20,7 +20,7 @@ appearance = "system"
 ui_scale = "normal"
 device_view_mode = "grid"
 # macOS only: "mouse" (the signed icon) or "trackball".
-app_icon = "openlogi"
+app_icon = "mouse"
 
 [devices."receiver:aabbccdd:slot:1"]
 custom_name = "Office mouse"

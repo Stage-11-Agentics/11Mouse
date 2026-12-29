@@ -14,7 +14,7 @@ use xshell::{Shell, cmd};
 
 use crate::icon::IconPipeline as _;
 use crate::icon::macos::AppBundle;
-use crate::support::fs::{command_exists, ensure_dir, repo_root};
+use crate::support::fs::{ensure_dir, repo_root};
 use crate::support::info_plist;
 use crate::support::xcode;
 use identity::{Channel, Component};
@@ -107,12 +107,7 @@ fn build_bundle(
     }
 
     println!("==> bundle (.app)");
-    if !command_exists("cargo-bundle") {
-        cmd!(sh, "cargo install cargo-bundle --locked")
-            .env("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER", "/usr/bin/cc")
-            .envs(xcode_env.iter().map(|(key, value)| (key, value)))
-            .run()?;
-    }
+    let cargo_bundle = cargo_bundle(&root, &xcode_env)?;
     embed::build_release_binaries(&root, &xcode_env, triples)?;
     // Where the finished executables are: one build's own directory, or the
     // merged copies of several.
@@ -128,10 +123,13 @@ fn build_bundle(
     {
         let gui_dir = root.join("crates/openlogi-desktop");
         let _gui = sh.push_dir(gui_dir);
-        cmd!(sh, "cargo bundle --release --format osx {target_args...}")
-            .env("CARGO_BUNDLE_SKIP_BUILD", "1")
-            .envs(xcode_env.iter().map(|(key, value)| (key, value)))
-            .run()?;
+        cmd!(
+            sh,
+            "{cargo_bundle} bundle --release --format osx {target_args...}"
+        )
+        .env("CARGO_BUNDLE_SKIP_BUILD", "1")
+        .envs(xcode_env.iter().map(|(key, value)| (key, value)))
+        .run()?;
     }
 
     let built_app = release_dir.join("bundle/osx/11mouse.app");
@@ -164,6 +162,28 @@ fn build_bundle(
     println!();
     println!("Bundle ready: {}", app.display());
     Ok(())
+}
+
+/// The `cargo-bundle` that reads our `[package.metadata.bundle]`. Pinned and kept
+/// under `target`: 0.12 renamed the keys, so whichever one a machine happens to
+/// have may refuse them.
+fn cargo_bundle(root: &Path, xcode_env: &[(String, String)]) -> Result<PathBuf> {
+    const VERSION: &str = "0.11.0";
+    let tools = root
+        .join("target/tools")
+        .join(format!("cargo-bundle-{VERSION}"));
+    let program = tools.join("bin/cargo-bundle");
+    if !program.is_file() {
+        let sh = Shell::new()?;
+        cmd!(
+            sh,
+            "cargo install cargo-bundle --version {VERSION} --locked --root {tools}"
+        )
+        .env("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER", "/usr/bin/cc")
+        .envs(xcode_env.iter().map(|(key, value)| (key, value)))
+        .run()?;
+    }
+    Ok(program)
 }
 
 fn release_dir(root: &Path, target: Option<&str>) -> PathBuf {

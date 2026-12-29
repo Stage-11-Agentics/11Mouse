@@ -9,7 +9,7 @@
   `unwrap_used`/`expect_used` warns run with `-D warnings` — use `?` and combinators,
   not `unwrap`/`expect`, even in "script" code.
 - App icon: the master is the **committed** Icon Composer document
-  `design/icon/openlogi.icon` (its `icon.json` plus the artwork it names);
+  `fork/brand/11mouse.icon` (its `icon.json` plus the artwork it names);
   `cargo xtask macos icon` compiles it with `actool` into `AppIcon.icns` (what
   macOS 13–25 draw, and what every helper bundle ships) and `Assets.car` (what
   macOS 26 composes the layered icon from — the app carries it, the helpers do
@@ -19,8 +19,8 @@
   documents arrived. `OPENLOGI_DEVELOPER_DIR` picks which Xcode every macOS
   build command runs under — `build.yml` pins it so both native and
   cross-compiled distribution targets use the same Icon Composer-capable SDK.
-  `design/icon/openlogi.png` stays the master for Linux packaging and the GUI's
-  embedded logo, and `openlogi.ico` for the Windows executables. The icon set
+  `fork/brand/11mouse.png` is the GUI's embedded logo and `11mouse.ico` the Windows
+  executables' icon; upstream's art under `design/` is not ours to ship. The icon set
   itself lives in `xtask/src/icon.rs` (`AppIcon` plus the `IconPipeline` trait a
   platform implements); `icon/macos.rs` is the only implementation so far — add
   one there rather than growing a second icon vocabulary when Windows or Linux
