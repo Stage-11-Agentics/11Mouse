@@ -219,7 +219,9 @@ all credit for OpenLogi goes to AprilNEA and its contributors.
 
 ---
 
-*Stage 11 builds glass: the final layer of software between the human and the machine. we build it to make the channel wider. a faster, smoother, more beautiful exchange between people, the devices in their hands, and their machines. less ceremony between intent and act. bandwidth in both directions.*
+*Stage 11 Agentics does frontier agentic engineering. we take special interest in the software sitting as the interaction point between human and digital: the interface, the inputs, the glass.*
+
+*we build the channel wider. a faster, smoother, more beautiful exchange between people, the devices in their hands, and their machines. less ceremony between intent and act. bandwidth in both directions.*
 
 *a ring under the thumb is a small piece of that. we start where the hand already is.*
 
