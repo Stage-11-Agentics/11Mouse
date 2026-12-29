@@ -55,11 +55,13 @@ The film's frames are composed from the overlay's own offscreen renders
 The font is `pyftsubset "JetBrainsMono[wght].ttf" --flavor=woff2` over Basic Latin, Latin-1,
 the arrows and the two status squares.
 
-## When there is a download
+## The download
 
-The page says plainly that there is none yet. `index.html` marks where the button goes
-(search for `DOWNLOAD:`), and the Install zone's first row says the same in words. Change
-both together.
+The download buttons (the hero and the Install zone) link to the newest release's disk image,
+`releases/latest/download/11mouse-macos-universal.dmg`, so a new version needs no change here.
+The page names no version on purpose. If the oldest macOS, the chips, or what the first run
+asks for changes, update the hero's line and the Install zone together;
+[`fork/INSTALL.md`](/fork/INSTALL.md) is the source for those words.
 
 ## The mark
 

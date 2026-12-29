@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>11mouse: more meaning per motion</title>
-<meta name="description" content="11mouse is an upgrade to your mouse: better interaction from human to digital minds. A ring of eight or more actions opens around the pointer, picked by direction, and you or your agent can reshape all of it. Open source, built on OpenLogi, for macOS.">
+<meta name="description" content="11mouse is an upgrade to your mouse: better interaction from human to digital minds. A ring of eight or more actions opens around the pointer, picked by direction, and you or your agent can reshape all of it. Open source, built on OpenLogi. Download it for macOS 13 or later.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -285,7 +285,7 @@ pre + p, .say + .lab { margin-top: 16px; }
 
 /* Two-column sections: agents, install */
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; margin-top: 30px; }
-.split p + p { margin-top: 14px; }
+.split p + p, .split ol + p { margin-top: 14px; }
 .split h2.h { text-wrap: balance; }
 
 /* Install and the limits */
@@ -295,7 +295,7 @@ pre + p, .say + .lab { margin-top: 16px; }
 .spec dt { padding-top: 3px; }
 .spec dd { margin: 0; font-size: 15px; line-height: 1.5; }
 dl { margin: 0; }
-.dl { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.dl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
 
 /* Credit and the foot */
 .credit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; margin-top: 30px; }
@@ -398,17 +398,14 @@ dl { margin: 0; }
 
     <div class="hero-lede">
       <p class="lede">eight or more actions in one motion, reshaped by you or by your agent.</p>
-      <p class="meta placard"><span class="st none"></span> no download yet: you build it · macOS · open source</p>
+      <p class="meta placard"><span class="st live"></span> macOS 13 or later · free · open source</p>
     </div>
     <div class="cta">
-        <a class="btn bk rest" href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md">
-          <span>build it from source</span>
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 7h11M8 2.5 12.5 7 8 11.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <a class="btn bk rest" href="https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg">
+          <span>download for macOS</span>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M2.5 8 7 12.5 11.5 8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
         </a>
-        <a class="btn2 bk" href="https://github.com/Stage-11-Agentics/11Mouse"><span>view on GitHub</span></a>
-        <!-- DOWNLOAD: when there is a signed build to hand out, the download button goes here, first in
-             this row, as the .btn; "build it from source" then becomes a .btn2. Update the line below
-             and the Download row in the Install zone at the same time. -->
+        <a class="btn2 bk" href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#build-from-source"><span>build it from source</span></a>
     </div>
 
     <figure class="film">
@@ -602,23 +599,28 @@ action = { RunShellCommand = "open ~/bin/new-agent.command" }</code></pre>
     <h2 class="h" id="install-h">install.</h2>
     <div class="split">
       <div>
-        <p>there is no download yet. you build 11mouse from source, on a Mac, with OpenLogi's own toolchain: Rust, and full Xcode with the Metal Toolchain. to try it as a dev app:</p>
-<pre style="margin-top:14px"><code>git clone https://github.com/Stage-11-Agentics/11Mouse
-cd 11Mouse
-cargo run -p openlogi-desktop</code></pre>
-        <p>that builds and starts the settings app, the agent and the ring, with a config of their own. an installed OpenLogi is left alone.</p>
-        <p>build it, install it, and configure every feature above, key by key: <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md">fork/INSTALL.md</a>.</p>
+        <ol class="steps">
+          <li><span>1</span><div><b>download 11mouse</b> and open the file.</div></li>
+          <li><span>2</span><div><b>drag it to Applications</b> and open it there. macOS says it came from the internet: choose Open.</div></li>
+          <li><span>3</span><div><b>turn on Accessibility</b> for 11mouse Agent. the window shows you the switch, and has a button that opens the page. if your Mac wants Input Monitoring too, it asks next.</div></li>
+          <li><span>4</span><div><b>say yes to updates.</b> once a day it looks for a new version, checks its signature and installs it.</div></li>
+        </ol>
+        <p>11mouse then starts at login and sits in the menu bar.</p>
         <div class="dl">
-          <a class="btn2 bk" href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md"><span>read the install guide</span></a>
+          <a class="btn bk rest" href="https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg">
+            <span>download for macOS</span>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M2.5 8 7 12.5 11.5 8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          </a>
+          <a class="btn2 bk" href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md"><span>install guide</span></a>
         </div>
+        <p class="cap">something not working? <a href="https://github.com/Stage-11-Agentics/11Mouse/issues">open an issue</a>.</p>
       </div>
-      <dl class="spec" aria-label="What to know before you build">
-        <div><dt class="placard">Download</dt><dd>none yet. build it from source.</dd></div>
-        <div><dt class="placard">Runs on</dt><dd>macOS. 11mouse's additions are not tested on Linux or Windows.</dd></div>
-        <div><dt class="placard">The rose</dt><dd>macOS only for now.</dd></div>
-        <div><dt class="placard">Right, then left</dt><dd>macOS only. off until you turn it on. needs a device connected directly, by Bluetooth or cable, not through a receiver.</dd></div>
-        <div><dt class="placard">Installs as</dt><dd>OpenLogi.app. it is still OpenLogi underneath.</dd></div>
-        <div><dt class="placard">Type</dt><dd>the ring's readout and the settings app's labels are set in JetBrains Mono. it is not bundled: install it, or they fall back to the system font.</dd></div>
+      <dl class="spec" aria-label="What to know before you install">
+        <div><dt class="placard">Download</dt><dd>one file for Apple silicon and Intel, about 35 MB. signed, and notarized by Apple.</dd></div>
+        <div><dt class="placard">Runs on</dt><dd>macOS 13 or later. tested on macOS 26 on Apple silicon; older versions and Intel Macs are not tested yet.</dd></div>
+        <div><dt class="placard">Installs as</dt><dd>11mouse.app, with its own settings. it never changes an OpenLogi you have installed; the first time it opens, it copies OpenLogi's settings. run one of the two at a time.</dd></div>
+        <div><dt class="placard">Right, then left</dt><dd>off until you turn it on. needs a device connected directly, by Bluetooth or cable, not through a receiver.</dd></div>
+        <div><dt class="placard">Linux, Windows</dt><dd>build it <a href="https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md#build-from-source">from source</a>. 11mouse's additions are not tested there, and the rose and right-then-left are macOS only.</dd></div>
         <div><dt class="placard">License</dt><dd>MIT or Apache-2.0, at your option.</dd></div>
       </dl>
     </div>
