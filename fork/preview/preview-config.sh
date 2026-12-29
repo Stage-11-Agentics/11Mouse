@@ -1,13 +1,13 @@
 #!/bin/bash
-# preview-config.sh <out dir>: copy the live OpenLogi config dir into <out dir>/{dark,light}/openlogi
+# preview-config.sh <out dir>: copy the live 11mouse config dir into <out dir>/{dark,light}/11mouse
 # so a preview GUI can run with XDG_CONFIG_HOME pointing at a copy and never rewrite the real file.
 # Each copy forces one appearance and drops the theme slots so the fork's default theme shows.
 # The agent's socket also lives in the config dir, so each copy gets a symlink to the real one:
 # the preview GUI then talks to the running agent instead of trying to spawn one.
 set -euo pipefail
-OUT="$1"; SRC="$HOME/.config/openlogi"
+OUT="$1"; SRC="$HOME/.config/11mouse"
 for mode in dark light; do
-  D="$OUT/$mode/openlogi"
+  D="$OUT/$mode/11mouse"
   /bin/rm -rf "$D"; mkdir -p "$D"
   rsync -a --exclude 'agent.sock' --exclude '*.lock' --exclude 'config.toml.bak*' --exclude 'config.toml.backup*' "$SRC/" "$D/"
   ln -s "$SRC/agent.sock" "$D/agent.sock"

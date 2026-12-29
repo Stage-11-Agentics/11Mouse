@@ -4,14 +4,14 @@
 # windows, capture each one window-only, then close it and prove it is gone.
 #   open spec: home | settings:<page> | device:<index>:<tab>   (OPENLOGI_PREVIEW_OPEN)
 # Requires: $D/openlogi-desktop-preview (a release build of openlogi-desktop), $D/windows (swiftc windows.swift),
-# and $D/cfg/{dark,light}/openlogi/config.toml from preview-config.sh.
+# and $D/cfg/{dark,light}/11mouse/config.toml from preview-config.sh.
 set -uo pipefail
 D="$(cd "$(dirname "$0")" && pwd)"
 MODE="$1"; SPEC="$2"; NAME="$3"; EXTRA="${4:-0}"
 OUT="$D/shots"; mkdir -p "$OUT"
 BIN="$D/openlogi-desktop-preview"
 [ -x "$BIN" ] || { echo "no preview binary at $BIN"; exit 1; }
-[ -f "$D/cfg/$MODE/openlogi/config.toml" ] || { echo "no config copy for $MODE"; exit 1; }
+[ -f "$D/cfg/$MODE/11mouse/config.toml" ] || { echo "no config copy for $MODE"; exit 1; }
 
 XDG_CONFIG_HOME="$D/cfg/$MODE" OPENLOGI_PREVIEW_OPEN="$SPEC" OPENLOGI_LOG="${OPENLOGI_LOG:-info}" \
   "$BIN" > "$OUT/$NAME.log" 2>&1 &
