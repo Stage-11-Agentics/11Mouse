@@ -44,6 +44,12 @@ const MANIFEST_URL: &str = match option_env!("OPENLOGI_UPDATE_MANIFEST_URL") {
 /// Absent in local/dev builds, which then fail closed (see [`new_entity`]).
 const MINISIGN_PUBLIC_KEY: Option<&str> = option_env!("OPENLOGI_UPDATE_MINISIGN_PUBLIC_KEY");
 
+/// The feed and the key again, kept whole in the executable: the compiler is
+/// free to build a short string out of immediates, and `fork/release/build.sh`
+/// reads both back from every architecture before it signs one.
+#[used]
+static EMBEDDED_TRUST: (&str, Option<&str>) = (MANIFEST_URL, MINISIGN_PUBLIC_KEY);
+
 /// App-global handle to the shared updater entity.
 #[derive(Clone)]
 pub struct SharedUpdater(pub Entity<Updater>);
