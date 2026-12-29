@@ -55,8 +55,21 @@ tree="$(mktemp -d "${TMPDIR:-/tmp}/11mouse-export.XXXXXX")"
 trap '/bin/rm -rf "$tree"' EXIT
 git archive "$commit" | tar -x -C "$tree"
 [[ -z "$feed" ]] || "$tree/fork/release/set-version.sh" "$version" "$tree"
-work=scratch/11mouse-release
-ssh "$BUILD_HOST" "mkdir -p $work/tree"
+# A rehearsal never shares a folder with a release, and one run at a time owns
+# each: two builds in one tree could sign one's app with the other's key.
+work="scratch/11mouse-release/$([[ -n "$feed" ]] && echo rehearsal || echo release)"
+owner="$(whoami) pid $$ since $(date '+%Y-%m-%d %H:%M')"
+# shellcheck disable=SC2029  # expanded here on purpose
+ssh "$BUILD_HOST" "mkdir -p $work/tree && mkdir $work/lock && echo '$owner' >$work/lock/owner" 2>/dev/null \
+  || die "another run holds $work/lock on the build host ($(ssh "$BUILD_HOST" "cat $work/lock/owner" 2>/dev/null)); if it is gone, delete that folder"
+# shellcheck disable=SC2029
+# An interrupted run leaves its build going on the host, and the lock with it.
+unlock_tree() {
+  /bin/rm -rf "$tree"
+  # shellcheck disable=SC2029
+  ssh "$BUILD_HOST" "pid=\$(cat $work/lock/build.pid 2>/dev/null); if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo \"the build is still running there (pid \$pid)\" >&2; else /bin/rm -rf $work/lock; fi"
+}
+trap unlock_tree EXIT
 # By content, not by time: a file that did not change keeps its age on the
 # build host, so cargo rebuilds only what did.
 rsync -rlpc --delete --exclude /target --exclude /crates/openlogi-desktop/assets \
@@ -67,6 +80,7 @@ quoted="$(printf '%q ' env VERSION="$version" TAG="$tag" COMMIT="$commit" REHEAR
   SIGN_IDENTITY="$SIGN_IDENTITY" NOTARY_PROFILE="$NOTARY_PROFILE" \
   SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}" SIGN_KEYCHAIN_HELPER="${SIGN_KEYCHAIN_HELPER:-}" \
   bash fork/release/build.sh)"
+# shellcheck disable=SC2029
 ssh "$BUILD_HOST" "cd $work/tree && $quoted"
 
 say "fetch the files"

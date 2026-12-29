@@ -52,7 +52,7 @@ colliding. The upstream version we build on is `UPSTREAM_VERSION` in `brand.rs`.
 | `SIGN_KEYCHAIN_HELPER` | program that unlocks and locks it (optional) |
 
 The build host needs Xcode 26 with the Metal Toolchain, Rust with both Apple
-targets, `cargo-bundle` (installed on first use), `uv` and `minisign`. The update
+targets, `uv` and `minisign`. The update
 key is a keychain item, service `11mouse-update-key`, account `11mouse`: the
 passwordless minisign secret key file, base64 encoded.
 

@@ -13,6 +13,7 @@ app=target/release/bundle/osx/11mouse.app
 timings=target/timings.txt
 die() { echo "build: $*" >&2; exit 1; }
 
+echo $$ >../lock/build.pid
 mkdir -p target
 : >"$timings"
 step_name="" step_start=$SECONDS
@@ -40,7 +41,7 @@ keychain=()
 # The update key. A release signs with the one every install trusts; a
 # rehearsal makes its own and keeps it, so two rehearsals form a pair.
 if [[ -n "${REHEARSAL_FEED:-}" ]]; then
-  key="$HOME/scratch/11mouse-release/rehearsal.key"
+  key="$HOME/scratch/11mouse-release/rehearsal/update.key"
   [[ -f "$key" ]] || minisign -G -W -p "${key%.key}.pub" -s "$key" >/dev/null
   public_key="${key%.key}.pub"
   base_url="$REHEARSAL_FEED"
@@ -66,6 +67,22 @@ notarize() {
   echo "accepted: $(basename "$file")"
 }
 
+# An app that trusts the wrong key or reads the wrong feed can never be
+# updated again, so this looks at the app itself, here and in the disk image.
+feed_url="${OPENLOGI_UPDATE_MANIFEST_URL:-https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/latest.json}"
+check_updates() {
+  local bundle="$1" binary="$1/Contents/MacOS/openlogi-desktop" got slice
+  got="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")"
+  [[ "$got" == "$VERSION" ]] || die "$bundle says version $got, not $VERSION"
+  for slice in arm64 x86_64; do
+    lipo "$binary" -thin "$slice" -output "$secrets/slice"
+    grep -qaF "$OPENLOGI_UPDATE_MINISIGN_PUBLIC_KEY" "$secrets/slice" || die "$bundle ($slice) does not carry the update key"
+    grep -qaF "$feed_url" "$secrets/slice" || die "$bundle ($slice) does not read $feed_url"
+  done
+  if grep -rqaF updates.openlogi.org "$bundle"; then die "$bundle names upstream's update feed"; fi
+  if [[ -z "${REHEARSAL_FEED:-}" ]] && grep -qaF http://127.0.0.1 "$binary"; then die "$bundle reads a rehearsal feed"; fi
+}
+
 step compile
 cargo run --locked -p xtask -- macos package --target universal --skip-dmg
 
@@ -81,10 +98,7 @@ for binary in "$app"/Contents/MacOS/{openlogi-desktop,openlogi} \
   # Newer than promised here means an older Mac refuses to open it.
   vtool -show-build "$binary" | awk '/minos/ { if ($2 + 0 > 13) exit 1 }' || die "$binary needs a newer macOS than 13"
 done
-got="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
-[[ "$got" == "$VERSION" ]] || die "the app says version $got, not $VERSION"
-if grep -rqa 'updates\.openlogi\.org' "$app"; then die "the app still names upstream's update feed"; fi
-grep -qa "$OPENLOGI_UPDATE_MINISIGN_PUBLIC_KEY" "$app/Contents/MacOS/openlogi-desktop" || die "the update key is not in the app"
+check_updates "$app"
 
 step notarize-app
 ditto -c -k --keepParent "$app" target/notarize.zip
@@ -102,6 +116,16 @@ xcrun stapler staple -q "$dist/$dmg_name"
 xcrun stapler validate -q "$app"
 spctl -a -t exec -vv "$app"
 spctl -a -t open --context context:primary-signature -vv "$dist/$dmg_name"
+
+step check-image
+mounted="$secrets/image"
+mkdir "$mounted"
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mounted" "$dist/$dmg_name"
+trap 'hdiutil detach -quiet -force "$mounted" || true; cleanup' EXIT
+check_updates "$mounted/11mouse.app"
+codesign --verify --deep --strict "$mounted/11mouse.app"
+hdiutil detach -quiet "$mounted"
+trap cleanup EXIT
 
 step feed
 if [[ -z "${REHEARSAL_FEED:-}" ]]; then
