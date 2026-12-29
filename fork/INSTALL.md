@@ -1,49 +1,77 @@
 # Install and configure 11mouse
 
-11mouse is a fork of OpenLogi, and the app still installs as `OpenLogi.app`.
-Everything here applies to the `stage11-ring` branch. The README covers what
-the fork changes and why; this page covers how to build it, install it and
-set up each feature.
+11mouse runs on macOS 13 or later, on Apple silicon and Intel Macs. Download it,
+or [build it from source](#build-from-source). The README covers what 11mouse
+does and why; this page covers installing it and setting up each feature.
 
-The fork is built and run on macOS. Its additions are not tested on Linux or
+## Install
+
+1. Download
+   [11mouse-macos-universal.dmg](https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg)
+   and open it.
+2. Drag 11mouse to Applications, then open it from there. The first time, macOS
+   says it was downloaded from the internet: choose Open.
+3. Say whether 11mouse may [keep itself up to date](#updates).
+4. Give **11mouse Agent** two permissions in System Settings, Privacy & Security.
+   The agent is the part that runs in the background.
+   - **Accessibility**, so it can see mouse buttons and run your actions.
+   - **Input Monitoring**, so it can talk to your Logitech device. The agent
+     restarts itself once you allow it.
+
+11mouse then starts at login and sits in the menu bar. Quit Logi Options+ if you
+have it: only one app can drive the mouse at a time.
+
+### Updates
+
+If you said yes, 11mouse looks for a new version once a day, checks its
+signature, installs it and restarts its agent. You do nothing, and the two
+permissions stay granted. If the settings window is open, it downloads the
+update there and waits for you to restart it.
+
+Change your answer, or check by hand, in Settings, Updates. Updates come only
+from this repository's
+[releases](https://github.com/Stage-11-Agentics/11Mouse/releases), signed with
+Stage 11's key ([`fork/release/11mouse.pub`](/fork/release/11mouse.pub)).
+
+### Coming from OpenLogi
+
+11mouse is a separate app with its own name, settings folder and permissions. It
+never changes an OpenLogi you have installed.
+
+- The first time it opens, it copies OpenLogi's settings and ring images from
+  `~/.config/openlogi`. After that the two are independent.
+- Run one at a time. Both would act on every click, so quit OpenLogi from its
+  menu bar icon and turn it off in System Settings, General, Login Items.
+- Settings written by an OpenLogi newer than the one 11mouse is built on (0.8.7)
+  may not be readable. 11mouse then starts with its defaults.
+
+### Uninstall
+
+Choose Quit from the menu bar icon and drag 11mouse to the Trash. Settings, logs
+and downloaded device images stay in `~/.config/11mouse`,
+`~/.local/state/11mouse` and `~/.local/share/11mouse`; delete those too if you
+want nothing left.
+
+## Build from source
+
+The additions are built and run on macOS. They are not tested on Linux or
 Windows, and two of them are macOS only: the rose ring and the rocker.
 
-## Requirements
+The toolchain is upstream's: see [docs/DEVELOPMENT.md](/docs/DEVELOPMENT.md). On
+macOS that means full Xcode 26 with the Metal Toolchain, and
+[uv](https://docs.astral.sh/uv/) to make a disk image.
 
-- The toolchain is upstream's: see [docs/DEVELOPMENT.md](/docs/DEVELOPMENT.md).
-  On macOS that means full Xcode with the Metal Toolchain.
-- **JetBrains Mono.** The ring's readout and every label in the settings app
-  are set in it, and it is not bundled. Without it they fall back to the system
-  font. `brew install --cask font-jetbrains-mono`, or install the family from
-  [jetbrains.com/mono](https://www.jetbrains.com/lp/mono/).
-
-## What ships together
-
-The agent, the overlay and the settings app (`openlogi-desktop`) all come from
-this branch, always as a set:
-
-- **The config.** Every config table rejects keys it does not know. An upstream
-  agent or settings app refuses a `config.toml` that uses any of the fork's
-  keys (the shared ring, the rose's keys, far slots, the rocker, a double
-  press), so once you write one, all three processes must be the fork's. Install the fork first, then edit the config.
-- **The wire.** The agent and the overlay exchange types the fork extends
-  ([Wire compatibility](#wire-compatibility)).
-
-The `openlogi` CLI never reads the config and can stay upstream's.
-
-A local build has no update signing key. Its Updates page says so,
-and it never installs an upstream release over itself. To update, rebase onto
-the new upstream tag and rebuild.
-
-## Try it as a dev app
+### Try it as a dev app
 
 ```sh
 cargo run -p openlogi-desktop
 ```
 
-This builds and starts the fork's agent and overlay too, under dev bundle
-identifiers and the `openlogi-dev` profile (config in `~/.config/openlogi-dev`).
-An installed OpenLogi is left alone.
+This builds and starts the agent and overlay too, under dev bundle identifiers
+and the `11mouse-dev` profile (config in `~/.config/11mouse-dev`). An installed
+11mouse is left alone. A dev build draws its labels in JetBrains Mono only if you
+have it installed (`brew install --cask font-jetbrains-mono`); the packaged app
+carries the font.
 
 No Logitech device attached? Serve a scripted inventory instead of the real
 agent:
@@ -53,76 +81,34 @@ cargo run -p openlogi-agent --bin openlogi-agent-mock
 OPENLOGI_DEV_AGENT=0 cargo run -p openlogi-desktop    # in a second terminal
 ```
 
-## Package a signed DMG
-
-The simplest full install: one bundle with all three processes from this
-branch.
+### Package a signed DMG
 
 ```sh
 OPENLOGI_SIGN_IDENTITY="Developer ID Application: <name> (<team id>)" \
   cargo run -p xtask -- macos package
 ```
 
-macOS ties the Input Monitoring and Accessibility grants to the signer. An app
-signed by you is a new app to it: grant both again after the first install.
+macOS ties the two permissions to the signer. An app signed by you is a new app
+to it: grant both again if you replace a downloaded 11mouse.
 
-## Patch an installed OpenLogi 0.8.7 (macOS)
+A build of your own carries no update key. Its Updates page says so, and it never
+installs a release over itself. To update, pull the branch and rebuild. Our own
+releases are cut with [`fork/release`](/fork/release/README.md).
 
-To keep the installed bundle and replace only what the fork changes, build the
-three processes:
+### What ships together
 
-```sh
-cargo build --release -p openlogi-agent -p openlogi-overlay -p openlogi-desktop
-```
+The agent, the overlay and the settings app (`openlogi-desktop`) always come from
+the same build:
 
-Then work in a staging copy, never in `/Applications`:
-
-1. `ditto /Applications/OpenLogi.app stage/OpenLogi.app`, and keep a second
-   copy as a backup.
-2. Save the app's entitlements. The new main executable carries none of its
-   own, so they cannot be preserved from it:
-   `codesign -d --entitlements - --xml /Applications/OpenLogi.app > app-ent.plist`
-3. If you ever picked an app icon in Settings, the bundle carries it as an
-   `Icon` file and Finder info, which `codesign` refuses. Remove both from the
-   staged copy; the app applies the icon again at launch.
-
-   ```sh
-   rm -f stage/OpenLogi.app/Icon$'\r'
-   xattr -d com.apple.FinderInfo stage/OpenLogi.app
-   ```
-4. Copy the binaries from `target/release/` into the staged app:
-
-   | Binary | Into |
-   |---|---|
-   | `openlogi-desktop` | `Contents/MacOS/` |
-   | `openlogi-agent` | `Contents/Library/LoginItems/OpenLogi Agent.app/Contents/MacOS/` |
-   | `openlogi-overlay` | `Contents/Library/LoginItems/OpenLogi Overlay.app/Contents/MacOS/` |
-
-5. Re-sign with your Developer ID
-   (`codesign --force --options runtime --timestamp -s "<identity>"`), inside
-   out: each helper app, then `Contents/MacOS/openlogi` with
-   `--preserve-metadata=identifier,entitlements`, then the outer app with
-   `--entitlements app-ent.plist`.
-6. Check it: `codesign --verify --deep --strict stage/OpenLogi.app`.
-7. Quit OpenLogi, its agent and its overlay, and swap the staged app into
-   `/Applications`.
-8. Register the agent's login item against the new bundle: move
-   `~/.local/share/openlogi/registration-version` aside and open
-   `OpenLogi.app`. Then
-   `launchctl print gui/$(id -u)/org.openlogi.agent.service` should show
-   `state = running`.
-
-Always re-sign the whole app. Replacing a helper without it breaks the outer
-seal, and macOS then refuses to launch the agent. A new signer means granting
-Input Monitoring and Accessibility again.
-
-An OpenLogi update replaces the patched bundle. Rebase `stage11-ring` onto the
-new release tag and rebuild.
+- **The config.** Every config table rejects keys it does not know, so an
+  OpenLogi agent or settings app refuses a config that uses any of 11mouse's keys.
+- **The wire.** The agent and the overlay exchange types 11mouse extends
+  ([Wire compatibility](#wire-compatibility)).
 
 ## Configure
 
-The config is `~/.config/openlogi/config.toml` on macOS and Linux (dev builds:
-`~/.config/openlogi-dev`). The fork adds keys to upstream's schema and leaves
+The config is `~/.config/11mouse/config.toml` on macOS and Linux (dev builds:
+`~/.config/11mouse-dev`). 11mouse adds keys to upstream's schema and leaves
 `schema_version` alone.
 
 - **Device keys.** Bindings sit under `[devices."<key>"]`. Open the settings
@@ -130,9 +116,9 @@ The config is `~/.config/openlogi/config.toml` on macOS and Linux (dev builds:
   device's name beside its key.
 - **Reloading.** The settings app tells the agent when it saves. After editing
   the file by hand, restart the agent:
-  `launchctl kickstart -k gui/$(id -u)/org.openlogi.agent.service`
+  `launchctl kickstart -k gui/$(id -u)/com.stage11.11mouse.agent.service`
 - **What the ring was used for.** The agent logs to
-  `~/.local/state/openlogi/agent.<date>.log`. Each `Actions Ring ended: ran a
+  `~/.local/state/11mouse/agent.<date>.log`. Each `Actions Ring ended: ran a
   slot` line carries `app`, `slot`, `row` (near or far) and, on the rose, `line`,
   how far the pointer was from the press point. It stays on your machine.
 
@@ -271,8 +257,8 @@ then a single.
 ### Custom slot images
 
 Give a ring slot a custom label, then put images named after the label in the
-`ring-icons` folder of OpenLogi's config directory (`~/.config/openlogi` on
-macOS and Linux; dev builds use `~/.config/openlogi-dev`):
+`ring-icons` folder of the config directory (`~/.config/11mouse` on macOS and
+Linux; dev builds use `~/.config/11mouse-dev`):
 
 | File | Drawn on | Ink |
 |---|---|---|
@@ -338,7 +324,7 @@ FAR=1 fork/preview/render.sh rose out.png dark 75,-75 held
 
 The header of the script lists every argument. Slot images come from the
 config directory, so point `XDG_CONFIG_HOME` at a folder holding
-`openlogi/ring-icons/` to render with a known set.
+`11mouse/ring-icons/` to render with a known set.
 
 **From a real window.** `shot.sh` opens the keypad on screen and captures it
 with `screencapture`, which needs Screen Recording and fails while the screen

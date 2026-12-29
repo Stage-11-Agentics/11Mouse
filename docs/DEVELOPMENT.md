@@ -13,7 +13,7 @@ build instructions, see the [README](../README.md).
   used when several are installed.
 - Linux: system libraries — on Debian/Ubuntu:
   `sudo apt-get install libudev-dev gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev pkg-config`
-- `create-dmg` for packaging (`brew install create-dmg`); `cargo-bundle` is
+- `uv` for packaging (`brew install uv`; it runs a pinned `dmgbuild`); `cargo-bundle` is
   installed automatically by `cargo run -p xtask -- macos bundle`
 
 ## Building from source
@@ -27,7 +27,7 @@ Nix/devenv is optional. A normal Rust toolchain is enough.
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 # macOS: full Xcode 26+ with the Metal Toolchain (not only Command Line Tools)
 # Linux: see system libraries under Toolchain above
-# optional helpers: brew install cmake create-dmg sccache
+# optional helpers: brew install cmake uv sccache
 git clone https://github.com/AprilNEA/OpenLogi
 cd OpenLogi
 cargo run -p openlogi --release -- list
@@ -42,7 +42,7 @@ and keep working.
 
 `devenv.nix` provisions sccache, the stable Rust toolchain, platform libraries,
 nfpm on Linux, and the macOS packaging/env helpers GPUI needs
-(`create-dmg`, `DEVELOPER_DIR`, and `SDKROOT`). Tasks:
+(`uv`, `DEVELOPER_DIR`, and `SDKROOT`). Tasks:
 
 ```sh
 devenv tasks run openlogi:gui      # run the desktop app
@@ -313,8 +313,8 @@ thrash.
 ## Packaging the macOS DMG
 
 ```sh
-cargo run -p xtask -- macos package    # → target/release/OpenLogi.dmg
-# Cross-compile a distribution DMG (aarch64 or x86_64):
+cargo run -p xtask -- macos package    # → target/release/11mouse.dmg
+# Cross-compile a distribution DMG (aarch64, x86_64, or `universal` for both):
 cargo run -p xtask -- macos package --target x86_64-apple-darwin
 ```
 
@@ -324,13 +324,10 @@ Environment overrides:
   fully offline build (default: fetched on demand at first launch).
 - `OPENLOGI_SIGN_IDENTITY=<identity>` — codesign the `.app` and `.dmg` with the
   given Developer ID.
-- `OPENLOGI_DMG_BACKGROUND_URL=<url>` — override the branded DMG background
-  TIFF URL (default: `https://assets.openlogi.org/dmg/dmg-background.tiff`).
 
-The local packaging command and release workflow both use the same branded DMG
-layout: a 760×480 background image in a 760×512 Finder window, with 128px icons
-positioned at `(212, 250)` for `OpenLogi.app` and `(548, 250)` for
-`Applications`.
+The disk image's layout is `fork/brand/dmg-settings.py` and its background
+`fork/brand/dmg-background.tiff`. 11mouse's own releases, signed, notarized and
+universal, are cut with one command: [fork/release](../fork/release/README.md).
 
 ## Packaging Linux `.deb` / `.rpm` / `.pkg.tar.zst`
 
@@ -377,6 +374,9 @@ the updater does not yet change behavior based on it.
   metadata never implies a portable ZIP or a DMG.
 
 ## Release updater publishing
+
+> This section describes upstream OpenLogi's pipeline. 11mouse uses the same
+> updater with its own feed and key: [fork/release](../fork/release/README.md).
 
 Tagged releases still attach DMGs and `SHA256SUMS` to GitHub Releases for manual
 downloads and the Homebrew cask. The release workflow also publishes the same

@@ -75,7 +75,7 @@ flow.
 [AprilNEA](https://github.com/AprilNEA), the native, local-first alternative to
 Logitech Options+. it does the hard work: devices, remapping, DPI, per-app
 profiles, and the first Actions Ring. we reshape the part between the hand and
-the machine. it still installs as OpenLogi.app.
+the machine.
 
 not an official OpenLogi release. not affiliated with AprilNEA or Logitech.
 
@@ -197,7 +197,14 @@ light with the system. the place you set the ring up looks like the ring.
 
 ## install.
 
-build it, install it, and configure every feature above, key by key:
+**[download 11mouse](https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg)**
+for macOS 13 or later, Apple silicon or Intel. drag it to Applications, open it,
+and allow two permissions. say yes once, and new versions arrive by themselves.
+
+it sits beside OpenLogi without touching it, and brings your OpenLogi settings
+over the first time it opens. run one of the two at a time.
+
+each step, every feature above key by key, and building it from source:
 [fork/INSTALL.md](/fork/INSTALL.md).
 
 the website, [11mouse.com](https://11mouse.com), is in this repo too:
