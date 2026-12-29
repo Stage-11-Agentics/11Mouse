@@ -2,8 +2,8 @@
 //!
 //! A single shared [`Updater`] entity is installed at GPUI startup via
 //! [`install`] and published as a [`SharedUpdater`] global. When
-//! [`AppSettings::check_for_updates`] is enabled, exactly one check runs on
-//! launch; the result is surfaced in Settings → Updates. With
+//! [`AppSettings::check_for_updates`] is enabled, one check runs on launch and
+//! one a day after that; the result is surfaced in Settings → Updates. With
 //! [`AppSettings::auto_install_updates`] also on, a found update downloads and
 //! stages in the background (applied on next restart); otherwise no download,
 //! no polling.
@@ -17,6 +17,9 @@
 //! [`UPDATE_FLAG`]: [`run_unattended`] does the same check, verification and
 //! swap with no window, when both switches are on.
 
+use std::time::SystemTime;
+
+use anyhow::Context as _;
 use gpui::{App, AppContext as _, Entity, Global, Subscription};
 use gpui_updater::{
     EngineConfig, Installed, StaticManifestSource, UpdateEngine, UpdateStatus, Updater,
@@ -25,6 +28,7 @@ use gpui_updater::{
 use openlogi_core::brand::{FINISH_UPDATE_FLAG, UPDATE_FLAG, UPDATE_MANIFEST_URL};
 use openlogi_core::config::{AppSettings, Config};
 use openlogi_core::single_instance::{self, InstanceError, Role};
+use openlogi_core::update_schedule::{self, UpdateSchedule};
 use tracing::info;
 
 use crate::state::AppState;
@@ -106,10 +110,10 @@ fn wants_unattended(settings: &AppSettings) -> bool {
 
 /// Check, download, verify and install a newer version with no window.
 ///
-/// The settings window runs its own updater, so an open one wins: the swap
-/// happens under the GUI's single-instance lock, and finding it held leaves
-/// the update for the window or for tomorrow. The download is outside the lock
-/// so opening the app is refused only for the seconds the swap takes.
+/// An open settings window runs its own updater and wins: nothing starts while
+/// it holds the GUI's single-instance lock. The swap happens under that lock;
+/// the download does not, so opening the app is refused only for the seconds
+/// the swap takes.
 fn run_unattended() -> anyhow::Result<()> {
     if is_fork_build() {
         info!("no signing key in this build; it never updates itself");
@@ -119,6 +123,16 @@ fn run_unattended() -> anyhow::Result<()> {
         info!("automatic updates are off");
         return Ok(());
     }
+    match single_instance::acquire(Role::Gui) {
+        Ok(guard) => drop(guard),
+        Err(InstanceError::AlreadyRunning { .. }) => {
+            info!("the app is open and keeps itself current");
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let app = gpui_updater::current_install_root()?;
+    prepare_folder(&app)?;
     let engine = UpdateEngine::new(manifest_source(), engine_config());
     let Some(release) = engine.check()? else {
         info!(version = env!("CARGO_PKG_VERSION"), "up to date");
@@ -144,6 +158,60 @@ fn run_unattended() -> anyhow::Result<()> {
         finish_update(&app)?;
     }
     Ok(())
+}
+
+/// Make sure the swap can happen before anything is downloaded for it.
+///
+/// It needs to create and rename files beside the app, which a standard
+/// account cannot do in `/Applications` and nobody can in the read-only copy
+/// macOS runs an app from until it is moved. An earlier swap's leftover blocks
+/// it too, when another administrator owns the leftover: that one can be
+/// renamed out of the way though not deleted.
+fn prepare_folder(app: &std::path::Path) -> anyhow::Result<()> {
+    let (Some(folder), Some(name)) = (app.parent(), app.file_name()) else {
+        anyhow::bail!("{} is not an installed app", app.display());
+    };
+    let probe = tempfile::Builder::new()
+        .prefix(".11mouse-update-")
+        .tempdir_in(folder)
+        .with_context(|| format!("cannot update in place: {} is read-only", folder.display()))?;
+    for suffix in ["old", "new"] {
+        let leftover = folder.join(format!(".{}.{suffix}", name.to_string_lossy()));
+        if leftover.exists() && std::fs::remove_dir_all(&leftover).is_err() {
+            let mut aside = probe.path().as_os_str().to_owned();
+            aside.push(format!(".{suffix}"));
+            std::fs::rename(&leftover, aside)?;
+        }
+    }
+    Ok(())
+}
+
+/// Keep an open window current: the same check once a day, for as long as the
+/// switch is on. An update already staged waits for the restart it needs.
+fn check_daily(updater: &Entity<Updater>, cx: &mut App) {
+    let updater = updater.downgrade();
+    cx.spawn(async move |cx| {
+        // The launch had its own check.
+        let mut schedule = UpdateSchedule::checked_at(SystemTime::now());
+        loop {
+            cx.background_executor().timer(update_schedule::TICK).await;
+            if !schedule.take_due(SystemTime::now()) {
+                continue;
+            }
+            let checked = updater.update(cx, |updater, cx| {
+                let wanted = AppState::try_global(cx)
+                    .map(|state| state.read(cx))
+                    .is_some_and(|state| state.app_settings().check_for_updates);
+                if wanted && !matches!(updater.status(), UpdateStatus::Staged(_)) {
+                    updater.check(cx);
+                }
+            });
+            if checked.is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Let the *new* bundle re-register the agent's login item, which restarts the
@@ -225,6 +293,7 @@ pub fn install(cx: &mut App, settings: &AppSettings) {
     if settings.check_for_updates {
         updater.update(cx, Updater::check);
     }
+    check_daily(&updater, cx);
     cx.set_global(SharedUpdater(updater));
 }
 
@@ -238,7 +307,29 @@ mod tests {
     use openlogi_core::brand;
     use openlogi_core::config::AppSettings;
 
-    use super::{MANIFEST_URL, usable_key, wants_unattended};
+    use super::{MANIFEST_URL, prepare_folder, usable_key, wants_unattended};
+
+    /// An install that can never be swapped has to say so before it downloads
+    /// a disk image, not after, every day.
+    #[test]
+    #[cfg(unix)]
+    fn a_folder_we_cannot_write_is_refused_and_leftovers_are_cleared() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder.path().join("11mouse.app");
+        let leftover = folder.path().join(".11mouse.app.old");
+        std::fs::create_dir_all(leftover.join("Contents")).unwrap();
+        prepare_folder(&app).unwrap();
+        assert!(!leftover.exists());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+
+        let mode = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(folder.path(), mode(0o555)).unwrap();
+        let refused = prepare_folder(&app);
+        std::fs::set_permissions(folder.path(), mode(0o755)).unwrap();
+        assert!(refused.unwrap_err().to_string().contains("read-only"));
+    }
 
     /// 11mouse must never install an OpenLogi release over itself, so the feed
     /// a plain build reads is ours and nothing else.

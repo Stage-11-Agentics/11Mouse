@@ -42,6 +42,7 @@ rust-i18n = "4"
 # The raw, un-negotiated system locale for the diagnostics report; locale
 # *negotiation* lives in openlogi-ui.
 sys-locale = "0.3.2"
+tempfile = "3.27.0"
 gpui-updater = { package = "gpui-updater-pre", version = "0.1" }
 # Spawns the agent under its own macOS TCC identity (see ipc_client::spawn_agent).
 disclaim = "0.1"
@@ -64,7 +65,8 @@ serde_json.workspace = true
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true, features = ["NSApplication", "NSAppearance"] }
 objc2-foundation = { workspace = true, features = ["NSProcessInfo", "NSString", "NSError"] }
-objc2-service-management = { workspace = true, features = ["std", "SMAppService", "SMErrors", "objc2", "objc2-foundation"] }
+objc2-service-management = { workspace = true, features = ["std", "SMAppService", "SMErrors", "block2", "objc2", "objc2-foundation"] }
+block2 = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
@@ -77,7 +79,6 @@ openlogi-ipc = { path = "../openlogi-ipc", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 openlogi-device = { path = "../openlogi-device" }
 openlogi-fixture = { workspace = true }
-tempfile = "3.27.0"
 tokio = { workspace = true, features = ["test-util"] }
 
 [package.metadata.bundle]

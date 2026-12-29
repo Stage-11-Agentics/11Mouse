@@ -50,7 +50,12 @@ pub(crate) fn replace_process(path: &Path) -> std::io::Error {
 /// make it lose the singleton-lock race and disappear.
 #[cfg(target_os = "macos")]
 pub(crate) fn schedule(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+
     let mut command = std::process::Command::new("/bin/sh");
+    // A supervised agent is a launchd job, and launchd ends whatever is left of
+    // a job's process group when the job exits, the waiting successor included.
+    command.process_group(0);
     let pid = std::process::id().to_string();
     if let Some(bundle) = openlogi_core::brand::helper_bundle_root(path) {
         command

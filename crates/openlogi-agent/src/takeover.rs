@@ -81,7 +81,8 @@ fn replace_stale() -> Option<InstanceGuard> {
     let own_pid = Pid::from_u32(std::process::id());
     let stale_agents = system
         .processes_by_exact_name(OsStr::new(openlogi_core::brand::Helper::Agent.executable()))
-        .filter(|process| process.pid() != own_pid);
+        .filter(|process| process.pid() != own_pid)
+        .filter(|process| !belongs_to_another_app(process.exe()));
 
     let mut found = false;
     let mut signalled = false;
@@ -128,4 +129,50 @@ fn replace_stale() -> Option<InstanceGuard> {
 #[cfg(windows)]
 fn replace_stale() -> Option<InstanceGuard> {
     None
+}
+
+/// Whether the agent running from `executable` ships in some other app.
+///
+/// OpenLogi's agent has the same process name as ours. Its helper bundle does
+/// not, and that name survives the bundle around it being replaced.
+#[cfg(unix)]
+fn belongs_to_another_app(executable: Option<&std::path::Path>) -> bool {
+    use openlogi_core::brand::{Helper, dev_name, helper_bundle_root};
+
+    let Some(bundle) = executable
+        .and_then(helper_bundle_root)
+        .and_then(|bundle| bundle.file_stem())
+    else {
+        return false;
+    };
+    let ours = Helper::Agent.display_name();
+    bundle != ours && bundle != dev_name(ours).as_str()
+}
+
+// Stacked, not `all(test, …)`: clippy reads the combined form as a test outside
+// a test module.
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use std::path::Path;
+
+    use super::belongs_to_another_app;
+
+    #[test]
+    fn only_our_own_agent_is_ours_to_stop() {
+        let agent = |app: &str, helper: &str| {
+            format!(
+                "/Applications/{app}.app/Contents/Library/LoginItems/{helper}.app/Contents/MacOS/openlogi-agent"
+            )
+        };
+        let foreign = |path: String| belongs_to_another_app(Some(Path::new(&path)));
+        assert!(foreign(agent("OpenLogi", "OpenLogi Agent")));
+        assert!(foreign(agent("OpenLogi", "OpenLogiAgent")));
+        assert!(!foreign(agent("11mouse", "11mouse Agent")));
+        assert!(!foreign(agent(".11mouse.app.old", "11mouse Agent")));
+        assert!(!belongs_to_another_app(Some(Path::new(
+            "target/debug/openlogi-agent"
+        ))));
+        assert!(!belongs_to_another_app(None));
+    }
 }

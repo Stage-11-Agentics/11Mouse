@@ -11,27 +11,12 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use openlogi_core::brand;
+use openlogi_core::update_schedule::{self, UpdateSchedule};
 use tracing::{info, warn};
 
 /// How long after the agent starts the first check runs: clear of login, when
 /// the network may not be up and everything else is starting too.
 const FIRST_CHECK: Duration = Duration::from_mins(5);
-
-/// The least time between two checks.
-const CHECK_PERIOD: Duration = Duration::from_hours(24);
-
-/// How often the clock is looked at. A thread's sleep stops while the machine
-/// does, so one 24-hour sleep would take days on a laptop.
-const TICK: Duration = Duration::from_mins(30);
-
-/// Whether a check is owed. A clock set back reads as owed: a second check a
-/// day costs one small request, a skipped one could last as long as the jump.
-fn is_due(last: Option<SystemTime>, now: SystemTime) -> bool {
-    last.is_none_or(|last| {
-        now.duration_since(last)
-            .map_or(true, |since| since >= CHECK_PERIOD)
-    })
-}
 
 /// Start the clock on its own thread. A bare or dev-profile agent has no
 /// installed app to keep current.
@@ -49,15 +34,13 @@ pub fn spawn() {
     let result = std::thread::Builder::new()
         .name("openlogi-update-check".into())
         .spawn(move || {
-            let mut last = None;
+            let mut schedule = UpdateSchedule::default();
             std::thread::sleep(FIRST_CHECK);
             loop {
-                let now = SystemTime::now();
-                if is_due(last, now) {
-                    last = Some(now);
+                if schedule.take_due(SystemTime::now()) {
                     run(&app);
                 }
-                std::thread::sleep(TICK);
+                std::thread::sleep(update_schedule::TICK);
             }
         });
     if let Err(error) = result {
@@ -94,19 +77,5 @@ fn run(app: &Path) {
             }
         }
         Err(error) => warn!(%error, app = %app.display(), "could not start the update check"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_check_is_owed_at_first_then_once_a_day() {
-        let start = SystemTime::UNIX_EPOCH + CHECK_PERIOD * 100;
-        assert!(is_due(None, start));
-        assert!(!is_due(Some(start), start + CHECK_PERIOD / 2));
-        assert!(is_due(Some(start), start + CHECK_PERIOD));
-        assert!(is_due(Some(start), start - CHECK_PERIOD));
     }
 }

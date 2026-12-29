@@ -28,5 +28,9 @@ pub fn init_stderr() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(env_filter())
+        // A closed stderr must cost the line, not the process: the fallback
+        // report of a failed write is itself an `eprintln!`, which panics. An
+        // update outlives the agent that was reading its output.
+        .log_internal_errors(false)
         .init();
 }

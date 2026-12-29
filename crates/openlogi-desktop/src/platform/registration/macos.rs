@@ -47,14 +47,59 @@ pub(super) fn ensure_registered() -> Result<(), String> {
             tracing::info!("registered the agent service with launchd");
         }
         Some(EnsureAction::Reregister) => {
-            backend::unregister()?;
-            backend::register()?;
+            // Whatever the removal reports, register again: stopping here is
+            // what would leave the machine with no agent and no login item.
+            if let Err(error) = backend::unregister() {
+                tracing::warn!(error, "unregistering the old agent service failed");
+            }
+            register_until_enabled(
+                REGISTER_ATTEMPTS,
+                backend::register,
+                backend::status,
+                || std::thread::sleep(REGISTER_RETRY),
+            )?;
             tracing::info!("re-registered the agent service (executable changed)");
         }
         None => return Ok(()),
     }
     record_registered_version();
     Ok(())
+}
+
+/// How often, and how far apart, a re-registration is tried. The old agent may
+/// take seconds to release the hardware, and launchd refuses its successor
+/// until it has gone. No window need be open to try again later, so the
+/// patience has to be here.
+const REGISTER_ATTEMPTS: u32 = 20;
+const REGISTER_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Register until the framework says the service is on. An accepted call is not
+/// enough by itself: while the old registration is still going away, "already
+/// registered" is an answer about *that* one.
+fn register_until_enabled(
+    attempts: u32,
+    mut register: impl FnMut() -> Result<(), String>,
+    status: impl Fn() -> ServiceStatus,
+    pause: impl Fn(),
+) -> Result<(), String> {
+    let mut last = Err("the service never became enabled".to_owned());
+    for attempt in 0..attempts {
+        if attempt > 0 {
+            pause();
+        }
+        let outcome = register();
+        match status() {
+            // Switched off by the user: registered, and theirs to turn on.
+            ServiceStatus::Enabled | ServiceStatus::RequiresApproval if outcome.is_ok() => {
+                return Ok(());
+            }
+            _ => {}
+        }
+        if outcome.is_err() {
+            last = outcome;
+        }
+    }
+    last
 }
 
 /// Whether the recorded registering version differs from this build. A
@@ -104,6 +149,10 @@ pub(super) fn open_login_items_settings() {
 /// The raw `SMAppService` calls, one place per operation, with the benign
 /// already-converged error code forgiven where it means success.
 mod backend {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2_foundation::{NSError, NSString};
     use objc2_service_management::SMAppService;
@@ -167,14 +216,35 @@ mod backend {
         forgive(result, kSMErrorAlreadyRegistered)
     }
 
-    /// Unregister the service; an absent registration is success.
-    #[expect(unsafe_code, reason = "plain ObjC call via objc2 bindings")]
+    /// How long the old agent gets to stop before we go on without it.
+    const UNREGISTER_DEADLINE: Duration = Duration::from_secs(20);
+
+    /// Unregister the service and wait until its process is gone; an absent
+    /// registration is success.
+    ///
+    /// The completion-handler form, because the synchronous one returns while
+    /// the old agent is still running, and registering then can fail.
+    #[expect(
+        unsafe_code,
+        reason = "ObjC call with a completion block via objc2 bindings"
+    )]
     pub(super) fn unregister() -> Result<(), String> {
         use objc2_service_management::kSMErrorJobNotFound;
-        // SAFETY: plain ObjC call; the returned NSError is a managed
-        // `Retained`.
-        let result = unsafe { service().unregisterAndReturnError() };
-        forgive(result, kSMErrorJobNotFound)
+        let (done, outcome) = mpsc::channel();
+        let handler = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: the framework passes null or an NSError that lives for
+            // the call; `retain` accepts both and keeps its own reference.
+            let error = unsafe { Retained::retain(error) };
+            let result = forgive(error.map_or(Ok(()), Err), kSMErrorJobNotFound);
+            // Nobody listens any more once the deadline passed.
+            let _ = done.send(result);
+        });
+        // SAFETY: the block takes the one `NSError *` the method declares, owns
+        // everything it captures, and is copied by the framework.
+        unsafe { service().unregisterWithCompletionHandler(&handler) };
+        outcome
+            .recv_timeout(UNREGISTER_DEADLINE)
+            .unwrap_or_else(|_| Err("the old agent did not stop in time".to_owned()))
     }
 
     /// Treat exactly one framework error code — the "already in the desired
@@ -233,6 +303,46 @@ mod tests {
             ensure_action(ServiceStatus::Enabled, true),
             Some(EnsureAction::Reregister)
         );
+    }
+
+    /// launchd refuses the new registration while the old agent is still going
+    /// down, and "already registered" may describe the outgoing one.
+    #[test]
+    fn reregistration_outlasts_an_agent_that_is_slow_to_stop() {
+        use std::cell::Cell;
+
+        let tries = Cell::new(0);
+        let result = register_until_enabled(
+            5,
+            || {
+                tries.set(tries.get() + 1);
+                if tries.get() == 1 {
+                    Err("Input/output error".to_owned())
+                } else {
+                    Ok(())
+                }
+            },
+            || {
+                if tries.get() < 3 {
+                    ServiceStatus::NotRegistered
+                } else {
+                    ServiceStatus::Enabled
+                }
+            },
+            || {},
+        );
+        assert_eq!((result, tries.get()), (Ok(()), 3));
+    }
+
+    #[test]
+    fn a_registration_that_never_takes_is_an_error() {
+        let result = register_until_enabled(
+            3,
+            || Err("refused".to_owned()),
+            || ServiceStatus::NotRegistered,
+            || {},
+        );
+        assert_eq!(result, Err("refused".to_owned()));
     }
 
     #[test]

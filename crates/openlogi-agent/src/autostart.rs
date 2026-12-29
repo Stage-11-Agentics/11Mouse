@@ -5,11 +5,12 @@
 //! [`reconcile`] dispatches to the platform's file, which owns its mechanism,
 //! its logging, and its tests:
 //!
-//! - **macOS** ([`macos`]): migration only. The GUI owns registration via
-//!   `SMAppService` (the API resolves the service plist against the *calling*
-//!   app's bundle, so only the GUI can call it); the agent just removes the
-//!   hand-written legacy `~/Library/LaunchAgents` plists. A hand-edited
-//!   `config.toml` therefore takes effect the next time the GUI runs.
+//! - **macOS**: nothing to do. The GUI owns registration via `SMAppService`
+//!   (the API resolves the service plist against the *calling* app's bundle, so
+//!   only the GUI can call it), and the agent reads the preference itself.
+//!   Upstream also deletes the plists its early versions left in
+//!   `~/Library/LaunchAgents`; 11mouse never wrote one, and those belong to an
+//!   OpenLogi that may still be installed.
 //! - **Linux** ([`linux`]): a systemd **user** unit, written/removed and
 //!   `systemctl --user` enabled/disabled. `Restart=on-failure` mirrors the
 //!   macOS service's `KeepAlive = {SuccessfulExit: false}` semantics.
@@ -33,8 +34,6 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -60,7 +59,7 @@ fn serialized<T>(f: impl FnOnce() -> T) -> T {
 /// The per-platform dispatch, called with the lock held.
 fn reconcile_unlocked(enabled: bool) {
     #[cfg(target_os = "macos")]
-    macos::reconcile(enabled);
+    let _ = enabled;
     #[cfg(target_os = "linux")]
     linux::reconcile(enabled);
     #[cfg(target_os = "windows")]
