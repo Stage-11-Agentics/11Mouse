@@ -56,8 +56,11 @@ trap '/bin/rm -rf "$tree"' EXIT
 
 if [[ $build -eq 0 ]]; then
   [[ -f "$out/commit.txt" ]] || die "nothing built in $out; run --no-publish first"
-  # What was tested has to be what the tag points at, the site's pages aside.
+  # What was tested has to be what the tag points at. Pages, and this script,
+  # which only runs here, are not in the app.
   git diff --quiet "$(cat "$out/commit.txt")" "$commit" -- . ':!fork/site' \
+    ':!.github/ISSUE_TEMPLATE' ':!.github/README.md' ':!fork/INSTALL.md' \
+    ':!fork/release/notes' ':!fork/release/README.md' ':!fork/release/release.sh' \
     || die "the code changed since $out was built; build it again"
   (cd "$out" && shasum -a 256 -c SHA256SUMS)
   minisign -V -q -p fork/release/11mouse.pub -m "$out/11mouse-macos-universal.dmg" \
