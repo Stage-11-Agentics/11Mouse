@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        OpenLogi speaks HID++ — the diagnostic output below tells us exactly what
+        11mouse speaks HID++ — the diagnostic output below tells us exactly what
         your device reports, which is what we need to add or fix support.
 
         > **Known limitation:** `hidpp` currently only recognises **Logi Bolt**
