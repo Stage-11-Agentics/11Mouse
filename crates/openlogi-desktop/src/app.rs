@@ -1,16 +1,16 @@
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     MouseButton, NavigationDirection, ParentElement, Render, Styled, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _,
 };
-use gpui_base::Button as BaseButton;
-use gpui_component::{TitleBar, h_flex, v_flex};
+use gpui_component::{TitleBar, v_flex};
 use openlogi_core::binding::ButtonId;
 use openlogi_core::device::{Capabilities, DeviceKind};
 use openlogi_ipc::InventoryHealth;
 use tracing::{info, warn};
 
 use self::menu::{APP_KEY_CONTEXT, CloseWindow, Minimize, NavigateBack, Zoom};
+use self::permission_gate::PermissionGate;
 use crate::features::action_ring::ActionRingPanel;
 use crate::features::camera::controls::CameraControlsPanel;
 use crate::features::camera::preview::CameraPreview;
@@ -23,13 +23,13 @@ use crate::features::pointer::smartshift::SmartShiftPanel;
 use crate::features::profiles::{AppCatalogPicker, ProfileIconCache};
 use crate::services::assets::user_cache_root;
 use crate::state::{AgentLink, AppState, DeviceRecord, StateEvent, StateEvents};
-use crate::ui::dsm;
-use crate::ui::theme::{self, ContentWidth, StatusMark, Typography as _};
+use crate::ui::theme::{self, Typography as _};
 
 pub(crate) mod deeplink;
 mod detail;
 mod home;
 pub(crate) mod menu;
+mod permission_gate;
 mod status;
 mod widgets;
 
@@ -234,7 +234,10 @@ pub struct AppView {
     /// Whether the last frame was the fail-closed configuration-error screen.
     /// A successful save must redraw that screen even though the error is gone.
     config_issue_visible: bool,
-    accessibility_dismissed: bool,
+    dismissed_gates: permission_gate::Dismissed,
+    /// Whether this window has offered automatic updates; it does so once the
+    /// permission screens are out of the way.
+    update_consent_offered: bool,
     /// Which section of the device-detail screen is showing.
     active_tab: DetailTab,
     /// A pending [`PreviewOpen`] request, applied on the first frame that has
@@ -352,7 +355,8 @@ impl AppView {
             appearance_obs: None,
             state_obs,
             config_issue_visible: false,
-            accessibility_dismissed: false,
+            dismissed_gates: permission_gate::Dismissed::default(),
+            update_consent_offered: false,
             active_tab: DetailTab::Buttons,
             preview: PreviewOpen::from_env(),
         }
@@ -441,83 +445,6 @@ impl AppView {
             cx.notify();
         });
     }
-
-    /// The fail-closed permission gate, drawn as an empty-state sheet: the
-    /// state as an orange square and a word (the one thing that needs the user
-    /// on this screen), the reason, the one move, and a quiet way out.
-    fn accessibility_gate(cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = theme::palette(cx);
-        status::notice_frame(
-            StatusMark::Live,
-            tr!("common.action_required"),
-            tr!("permissions.accessibility_permission_required"),
-            v_flex()
-                .gap(px(16.))
-                .child(
-                    div()
-                        .max_w(ContentWidth::Narrow.rems())
-                        .text_body()
-                        .text_color(pal.text_muted)
-                        .child(tr!("permissions.accessibility_permission_description")),
-                )
-                .child(
-                    div()
-                        .max_w(ContentWidth::Narrow.rems())
-                        .text_body()
-                        .text_color(pal.text_muted)
-                        .child(tr!("permissions.accessibility_agent_instructions")),
-                )
-                .child(h_flex().child(widgets::primary_button(
-                    "open-accessibility",
-                    tr!("permissions.open_system_settings_to_grant_access"),
-                    pal,
-                    |_, _, cx| request_accessibility(cx),
-                )))
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(tr!("permissions.permission_applies_without_restart")),
-                )
-                .child(
-                    h_flex().child(dsm::bracketed(
-                        "skip-accessibility",
-                        pal,
-                        BaseButton::new("skip-accessibility")
-                            .accessibility_label(tr!(
-                                "permissions.not_now_use_dpi_and_other_features_only"
-                            ))
-                            .h(px(24.))
-                            .px_1()
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .text_caption()
-                            .text_color(pal.text_muted)
-                            .cursor_pointer()
-                            .focus_visible(move |s| s.border_color(pal.ink))
-                            .child(tr!("permissions.not_now_use_dpi_and_other_features_only"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.accessibility_dismissed = true;
-                                cx.notify();
-                            })),
-                    )),
-                ),
-            pal,
-        )
-        .size_full()
-    }
-}
-
-fn request_accessibility(cx: &mut App) {
-    use openlogi_permissions::{self as permissions, Permission};
-    // Ask the *agent* to fire the prompt (it owns the hook, so the system dialog
-    // must name and authorize openlogi-agent — prompting in the GUI would grant
-    // the wrong binary), then open the System Settings pane so the user can flip
-    // the switch. Shared by the gate button, the footer, and the Settings window.
-    if let Some(state) = AppState::try_global(cx) {
-        state.read(cx).request_accessibility_prompt();
-    }
-    permissions::open_pane(Permission::Accessibility);
 }
 
 /// Client-side main-window titlebar: window controls (minimize / maximize /
@@ -609,10 +536,12 @@ impl Render for AppView {
             AgentLink::Ready(status) => status,
         };
 
-        let granted = status.accessibility_granted;
-        if !granted && !self.accessibility_dismissed {
+        if let Some(gate) = PermissionGate::next(&status, self.dismissed_gates) {
             window.set_window_title(openlogi_core::brand::APP_NAME);
-            return root.child(Self::accessibility_gate(cx)).into_any_element();
+            return root.child(gate.screen(cx)).into_any_element();
+        }
+        if !std::mem::replace(&mut self.update_consent_offered, true) {
+            cx.defer(crate::windows::update_consent::offer);
         }
 
         let has_device = AppState::try_global(cx)
@@ -711,7 +640,9 @@ impl Render for AppView {
 
         root.child(header_el)
             .child(content_el)
-            .when(!granted, |this| this.child(status::attention_footer(cx)))
+            .when_some(PermissionGate::missing(&status), |this, gate| {
+                this.child(status::attention_footer(gate, cx))
+            })
             .into_any_element()
     }
 }

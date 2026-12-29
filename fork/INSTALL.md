@@ -11,12 +11,14 @@ does and why; this page covers installing it and setting up each feature.
    and open it.
 2. Drag 11mouse to Applications, then open it from there. The first time, macOS
    says it was downloaded from the internet: choose Open.
-3. Say whether 11mouse may [keep itself up to date](#updates).
-4. Give **11mouse Agent** two permissions in System Settings, Privacy & Security.
-   The agent is the part that runs in the background.
-   - **Accessibility**, so it can see mouse buttons and run your actions.
-   - **Input Monitoring**, so it can talk to your Logitech device. The agent
-     restarts itself once you allow it.
+3. Turn on **11mouse Agent** under **Accessibility** in System Settings, Privacy &
+   Security. The window shows the switch and has a button that opens the page.
+   The agent is the part that runs in the background: it sees mouse buttons, runs
+   your actions and talks to your Logitech device.
+   On macOS 26 that is the only permission it needs. If your Mac wants **Input
+   Monitoring** too, the window asks for it next; until it is on, every device
+   shows as offline. The agent restarts itself when it has to.
+4. Say whether 11mouse may [keep itself up to date](#updates).
 
 11mouse then starts at login and sits in the menu bar. Quit Logi Options+ if you
 have it: only one app can drive the mouse at a time.
@@ -24,7 +26,7 @@ have it: only one app can drive the mouse at a time.
 ### Updates
 
 If you said yes, 11mouse looks for a new version once a day, checks its
-signature, installs it and restarts its agent. You do nothing, and the two
+signature, installs it and restarts its agent. You do nothing, and its
 permissions stay granted. If the settings window is open, it downloads the
 update there and waits for you to restart it.
 

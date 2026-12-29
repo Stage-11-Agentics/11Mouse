@@ -49,8 +49,18 @@ impl AuxWindow for UpdateConsentView {
     }
 }
 
+/// First launch only: offer to opt in to the update check, since it defaults to
+/// off. Marked seen either way so it shows just once.
+pub fn offer(cx: &mut App) {
+    if AppState::try_global(cx)
+        .is_some_and(|state| !state.read(cx).app_settings().update_prompt_seen)
+    {
+        open(cx);
+    }
+}
+
 /// Open the first-run update-consent window.
-pub fn open(cx: &mut App) {
+fn open(cx: &mut App) {
     windows::open_or_focus(
         |reg| &mut reg.update_consent,
         openlogi_core::brand::APP_NAME,

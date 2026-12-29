@@ -13,6 +13,7 @@ use gpui::{
 };
 use gpui_component::{h_flex, v_flex};
 
+use super::permission_gate::PermissionGate;
 use super::widgets::{outline_button, primary_button};
 use crate::app::menu::OpenConfigFolder;
 use crate::ui::dsm;
@@ -230,9 +231,9 @@ pub(super) fn config_issue_body(message: SharedString, cx: &App) -> Div {
 }
 
 /// Contextual attention bar. Normal operation has no footer; this row appears
-/// only after the user dismissed the permission gate while Accessibility is
-/// still unavailable.
-pub(super) fn attention_footer(cx: &App) -> impl IntoElement {
+/// only after the user dismissed the permission gate while `gate`'s permission
+/// is still missing.
+pub(super) fn attention_footer(gate: PermissionGate, cx: &App) -> impl IntoElement {
     let pal = theme::palette(cx);
     h_flex()
         .h(px(FOOTER_H))
@@ -242,14 +243,14 @@ pub(super) fn attention_footer(cx: &App) -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(pal.border)
-        .child(accessibility_status(pal))
+        .child(permission_status(gate, pal))
 }
 
-/// Accessibility affordance that requests the grant on click (the native
-/// prompt + System Settings, via [`super::request_accessibility`]). The one
-/// thing on screen that needs the user, so its square is orange.
+/// Permission affordance that requests the grant on click (see
+/// [`PermissionGate::request`]). The one thing on screen that needs the user,
+/// so its square is orange.
 #[cfg(target_os = "macos")]
-fn accessibility_status(pal: Palette) -> impl IntoElement {
+fn permission_status(gate: PermissionGate, pal: Palette) -> impl IntoElement {
     // Scoped here rather than at module level: these traits' only user is this
     // macOS-gated affordance (`.focus_visible()` + `.on_click()`), so an
     // ungated import would be unused — and a hard error under `-D warnings` —
@@ -257,27 +258,29 @@ fn accessibility_status(pal: Palette) -> impl IntoElement {
     use gpui::InteractiveElement as _;
     use gpui_base::Button as BaseButton;
 
+    let label = match gate {
+        PermissionGate::Accessibility => {
+            tr!("permissions.accessibility_not_granted_click_to_grant")
+        }
+        PermissionGate::InputMonitoring => gate.headline(),
+    };
     dsm::bracketed(
-        "footer-accessibility",
+        "footer-permission",
         pal,
-        BaseButton::new("footer-accessibility")
-            .accessibility_label(tr!("permissions.accessibility_not_granted_click_to_grant"))
+        BaseButton::new("footer-permission")
+            .accessibility_label(label.clone())
             .h(px(24.))
             .px_1()
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
             .focus_visible(move |style| style.border_color(pal.ink))
-            .child(dsm::status(
-                StatusMark::Live,
-                tr!("permissions.accessibility_not_granted_click_to_grant"),
-                pal,
-            ))
-            .on_click(|_, _, cx| super::request_accessibility(cx)),
+            .child(dsm::status(StatusMark::Live, label, pal))
+            .on_click(move |_, _, cx| gate.request(cx)),
     )
 }
 
 #[cfg(not(target_os = "macos"))]
-fn accessibility_status(_pal: Palette) -> impl IntoElement {
+fn permission_status(_gate: PermissionGate, _pal: Palette) -> impl IntoElement {
     div()
 }

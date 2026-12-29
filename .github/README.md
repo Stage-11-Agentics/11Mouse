@@ -199,7 +199,7 @@ light with the system. the place you set the ring up looks like the ring.
 
 **[download 11mouse](https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/11mouse-macos-universal.dmg)**
 for macOS 13 or later, Apple silicon or Intel. drag it to Applications, open it,
-and allow two permissions. say yes once, and new versions arrive by themselves.
+and turn on the permission it asks for. say yes once, and new versions arrive by themselves.
 
 it sits beside OpenLogi without touching it, and brings your OpenLogi settings
 over the first time it opens. run one of the two at a time.

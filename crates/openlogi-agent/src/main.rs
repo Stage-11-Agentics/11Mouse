@@ -17,6 +17,7 @@
 
 mod autostart;
 mod binary_watch;
+mod input_access;
 mod lifecycle;
 mod logging;
 mod overlay;
@@ -46,7 +47,15 @@ mod update_check;
 use openlogi_core::config::Config;
 use tracing::{info, warn};
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if let Some(answer) = input_access::answer_check() {
+        return answer;
+    }
+    run();
+    std::process::ExitCode::SUCCESS
+}
+
+fn run() {
     logging::init();
 
     // Single-instance guard: the agent owns all device I/O, the CGEventTap, and

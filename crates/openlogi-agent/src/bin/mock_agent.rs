@@ -622,12 +622,16 @@ fn draining_battery(elapsed: Duration) -> BatteryInfo {
 
 /// `launch_at_login` mirrors the config file so the Settings toggle round-trips
 /// (the GUI saves config.toml, calls `reload_config`, then expects the next
-/// snapshot to agree). Everything else is scripted green.
+/// snapshot to agree). Everything else is scripted green, except a permission
+/// named in `OPENLOGI_MOCK_DENY` (`accessibility`, `input-monitoring`), which
+/// is how to look at the first-run screens.
 fn agent_status() -> AgentStatus {
     let launch_at_login =
         Config::load_or_default().is_ok_and(|config| config.app_settings.launch_at_login);
+    let denied = std::env::var("OPENLOGI_MOCK_DENY").unwrap_or_default();
+    let granted = |name: &str| !denied.split(',').any(|entry| entry == name);
     AgentStatus {
-        accessibility_granted: true,
+        accessibility_granted: granted("accessibility"),
         hook_installed: true,
         launch_at_login,
         inventory: InventoryHealth::Ready,
@@ -635,7 +639,7 @@ fn agent_status() -> AgentStatus {
         // The "-mock" marker shows up anywhere the GUI displays the agent
         // version, so a mock session can't be mistaken for a live one.
         agent_version: concat!(env!("CARGO_PKG_VERSION"), "-mock").to_string(),
-        input_monitoring_granted: true,
+        input_monitoring_granted: granted("input-monitoring"),
         hid_open_failures: false,
     }
 }

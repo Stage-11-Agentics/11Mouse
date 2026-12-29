@@ -239,6 +239,8 @@ impl Wanted {
                 hidpp_watchers: WatcherFleet::Inactive,
                 hook: None,
                 capture_mouse_events,
+                #[cfg(target_os = "macos")]
+                input_monitoring_refused: false,
             },
         }
     }
@@ -266,6 +268,10 @@ struct Running {
     /// revoke (dropping the handle stops its thread).
     hook: Option<Hook>,
     capture_mouse_events: bool,
+    /// The Input Monitoring watcher has reported a refusal, so a later grant is
+    /// one this process predates and cannot use.
+    #[cfg(target_os = "macos")]
+    input_monitoring_refused: bool,
 }
 
 impl Armed {
@@ -316,6 +322,19 @@ impl Armed {
 }
 
 impl Running {
+    /// Start over when the user turns Input Monitoring on: macOS applies the
+    /// grant only to a process started after it. Reacts to the change, never to
+    /// the first report, so an answer that disagrees with what a new agent is
+    /// told cannot relaunch it for ever.
+    #[cfg(target_os = "macos")]
+    async fn relaunch_on_input_monitoring_grant(&mut self, granted: bool) {
+        let was_refused = std::mem::replace(&mut self.input_monitoring_refused, !granted);
+        if granted && was_refused && crate::binary_watch::schedule_after_input_monitoring_grant() {
+            self.shut_down("Input Monitoring permission relaunch", None)
+                .await;
+        }
+    }
+
     /// Retire a terminal Windows hook worker and publish that input capture is
     /// no longer installed. The native callbacks have already been cleared,
     /// so the interval before this check remains pass-through rather than
@@ -360,9 +379,25 @@ impl Running {
             }
             WatcherEvent::App(app) => self.apply_foreground(app).await,
             WatcherEvent::Pointer(context) => self.apply_pointer_context(context).await,
-            WatcherEvent::Accessibility(granted) => self.apply_accessibility(granted).await,
+            WatcherEvent::Accessibility(granted) => {
+                // Accessibility can carry Input Monitoring with it (macOS 26).
+                // Find out before publishing it, so no client is told that one
+                // is there and the other still missing.
+                #[cfg(target_os = "macos")]
+                if granted && self.input_monitoring_refused {
+                    let covered = tokio::task::spawn_blocking(crate::input_access::granted_now)
+                        .await
+                        .unwrap_or(false);
+                    if covered {
+                        self.relaunch_on_input_monitoring_grant(true).await;
+                    }
+                }
+                self.apply_accessibility(granted).await;
+            }
             WatcherEvent::InputMonitoring(granted) => {
                 self.observable.set_input_monitoring_granted(granted);
+                #[cfg(target_os = "macos")]
+                self.relaunch_on_input_monitoring_grant(granted).await;
             }
             // Watcher thread death — without a snapshot the GUI would scan
             // forever.
@@ -598,7 +633,7 @@ async fn request_input_monitoring_and_schedule_relaunch() -> bool {
     if !openlogi_hid::permissions::has_access() {
         let access_after_prompt = tokio::task::spawn_blocking(|| {
             openlogi_hid::permissions::request_access();
-            openlogi_hid::permissions::has_access()
+            crate::input_access::granted_now()
         })
         .await;
         match access_after_prompt {

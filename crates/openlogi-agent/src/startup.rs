@@ -25,7 +25,7 @@ use tokio::sync::Mutex;
 use tracing::warn;
 
 use crate::server::AgentServer;
-use crate::{pairing, server};
+use crate::{input_access, pairing, server};
 
 /// Everything the lifecycle keeps alive after [`bootstrap`]: the shared state
 /// plus the running IPC server's handles.
@@ -309,7 +309,7 @@ pub(crate) fn spawn_state_watchers(
             WatcherEvent::Accessibility,
         ),
         tagged(
-            watchers::input_monitoring::spawn(Duration::from_millis(1200)),
+            watchers::input_monitoring::spawn(Duration::from_secs(2), input_access::granted_now),
             Watcher::InputMonitoring,
             WatcherEvent::InputMonitoring,
         ),
