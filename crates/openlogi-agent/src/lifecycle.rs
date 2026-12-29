@@ -210,6 +210,8 @@ impl Wanted {
         #[cfg(target_os = "macos")]
         let _ = armed_tx.send(());
         overlay::spawn();
+        #[cfg(target_os = "macos")]
+        crate::update_check::spawn();
         prompt_missing_accessibility(capture_mouse_events);
 
         let Core {

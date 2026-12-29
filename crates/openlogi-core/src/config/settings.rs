@@ -93,12 +93,12 @@ pub enum DeviceViewMode {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum AppIcon {
-    /// The icon the app is signed with, and the one it wears until a user picks
-    /// another.
+    /// The 11mouse mark: the icon the app is signed with, and the one it wears
+    /// until a user picks another. A config brought over from OpenLogi may name
+    /// one of its icons, which 11mouse has no right to ship; both read as this.
     #[default]
-    Openlogi,
-    /// The geometric mark on a faceted, light-refracting fill.
-    Prism,
+    #[serde(alias = "openlogi", alias = "prism")]
+    Mouse,
     /// The fork's Datasheet Mono trackball: a ball in a square housing over two
     /// button cells, white ink on the dark sheet.
     Trackball,
@@ -106,14 +106,14 @@ pub enum AppIcon {
 
 impl AppIcon {
     /// Every icon, in the order Settings offers them.
-    pub const ALL: [Self; 3] = [Self::Openlogi, Self::Prism, Self::Trackball];
+    pub const ALL: [Self; 2] = [Self::Mouse, Self::Trackball];
 
     /// Whether this is the icon the installed bundle already wears — the one
     /// case a frontend applies by clearing its override rather than by handing
     /// the system a file.
     #[must_use]
     pub fn is_default(self) -> bool {
-        matches!(self, Self::Openlogi)
+        matches!(self, Self::Mouse)
     }
 }
 
@@ -171,17 +171,16 @@ pub struct AppSettings {
     /// keeps the value it saved.
     #[serde(default = "default_true")]
     pub launch_at_login: bool,
-    /// Opt-in update check (P2.8). **Off by default** to honour the
-    /// README's "no telemetry, no auto-update poller" promise. When true,
-    /// the app makes exactly one `HEAD /repos/AprilNEA/OpenLogi/releases/
-    /// latest` request per launch and logs whether a newer version is
-    /// available — no automatic download.
+    /// Opt-in update check. **Off by default**: the first-run prompt asks.
+    /// When true the app reads the update manifest once per launch and says
+    /// whether a newer version is available.
     #[serde(default)]
     pub check_for_updates: bool,
     /// Opt-in automatic install. When true *and* [`Self::check_for_updates`]
     /// surfaces a newer version, the GUI downloads and stages it in the
-    /// background; the update is applied on the next restart (never mid-session,
-    /// and never auto-relaunched). **Off by default** — it only acts after a
+    /// background; the open window applies it on its next restart. With the
+    /// window closed the agent runs the same update once a day and restarts
+    /// itself on the new version. **Off by default** — it only acts after a
     /// check the user already opted into, and stays inert in unsigned dev builds
     /// where verification fails closed.
     #[serde(default)]
@@ -480,7 +479,7 @@ impl Default for AppSettings {
             appearance: Appearance::System,
             ui_scale: UiScale::Normal,
             device_view_mode: DeviceViewMode::Grid,
-            app_icon: AppIcon::Openlogi,
+            app_icon: AppIcon::Mouse,
             theme_light: None,
             theme_dark: None,
             ui_radius: None,

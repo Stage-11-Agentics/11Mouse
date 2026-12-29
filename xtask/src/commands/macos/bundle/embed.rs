@@ -7,11 +7,17 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use openlogi_core::brand;
 use openlogi_core::paths::Profile;
+use strum::VariantArray as _;
 use xshell::{Shell, cmd};
 
 use super::identity::{Channel, Component};
 use crate::support::fs::ensure_file;
-use crate::support::info_plist::stamp_bundle_version;
+use crate::support::info_plist::{stamp_bundle_version, stamp_plist_strings};
+
+/// The font files and their license, in the repository.
+const FONTS_SOURCE: &str = "fork/brand/fonts";
+/// Where they ship, under a bundle's `Contents/Resources`.
+const FONTS_DIR: &str = "Fonts";
 
 /// A nested login-item helper embedded under `Contents/Library/LoginItems`.
 pub(crate) struct EmbeddedHelper {
@@ -48,11 +54,12 @@ pub(crate) const HELPERS: [EmbeddedHelper; 2] = [
 ];
 
 /// Build every executable the distribution bundle contains in one Cargo
-/// invocation so their shared dependency features are unified once.
+/// invocation so their shared dependency features are unified once, and so
+/// several architectures compile side by side. No `triples` means the host's.
 pub(super) fn build_release_binaries(
     root: &Path,
     xcode_env: &[(String, String)],
-    target: Option<&str>,
+    triples: &[&str],
 ) -> Result<()> {
     let sh = Shell::new()?;
     let _repo = sh.push_dir(root);
@@ -61,14 +68,53 @@ pub(super) fn build_release_binaries(
         targets.extend(["--package", helper.package, "--bin", helper.binary]);
     }
     targets.extend(["--package", "openlogi", "--bin", "openlogi"]);
-    if let Some(target) = target {
-        targets.extend(["--target", target]);
+    for triple in triples {
+        targets.extend(["--target", triple]);
     }
 
     println!("==> release binaries (build)");
     cmd!(sh, "cargo build --locked --release {targets...}")
         .envs(xcode_env.iter().map(|(key, value)| (key, value)))
         .run()?;
+    Ok(())
+}
+
+/// Every executable the bundle ships, by the name cargo builds it under.
+fn shipped_executables() -> Vec<&'static str> {
+    let mut names = vec![brand::GUI_EXECUTABLE, brand::CLI_EXECUTABLE];
+    names.extend(HELPERS.iter().map(|helper| helper.binary));
+    names
+}
+
+/// Merge each shipped executable's per-architecture builds into one universal
+/// file. Returns the directory that holds them.
+pub(super) fn merge_architectures(root: &Path, triples: &[&str]) -> Result<PathBuf> {
+    println!("==> universal binaries ({})", triples.join(" + "));
+    let merged = root.join("target/universal-apple-darwin/release");
+    fs_err::create_dir_all(&merged)
+        .with_context(|| format!("could not create {}", merged.display()))?;
+    let sh = Shell::new()?;
+    for name in shipped_executables() {
+        let slices: Vec<PathBuf> = triples
+            .iter()
+            .map(|triple| root.join("target").join(triple).join("release").join(name))
+            .collect();
+        let output = merged.join(name);
+        cmd!(sh, "/usr/bin/lipo -create {slices...} -output {output}").run()?;
+    }
+    Ok(merged)
+}
+
+/// Put the app's own executable in the bundle. `cargo bundle` already placed
+/// the one it knows, which for a universal build holds a single architecture.
+pub(super) fn embed_app(binaries: &Path, app: &Path) -> Result<()> {
+    let built = binaries.join(brand::GUI_EXECUTABLE);
+    ensure_file(&built)?;
+    fs_err::copy(
+        &built,
+        app.join("Contents/MacOS").join(brand::GUI_EXECUTABLE),
+    )
+    .context("could not copy the app executable into the bundle")?;
     Ok(())
 }
 
@@ -215,6 +261,35 @@ pub(super) fn embed_cli(release_dir: &Path, app: &Path) -> Result<()> {
         .with_context(|| "could not copy the CLI binary into the app bundle".to_string())?;
 
     println!("    embedded {}", embedded.display());
+    Ok(())
+}
+
+/// Give every process the typeface its interface is set in.
+///
+/// All three draw in JetBrains Mono and fall back to the system font without
+/// it, so a download would only look right on a machine that has it installed.
+/// macOS registers what `ATSApplicationFontsPath` names for that process alone,
+/// and reads the key from the process's own bundle, hence a copy in each.
+pub(super) fn embed_fonts(root: &Path, app: &Path, channel: Channel) -> Result<()> {
+    println!("==> fonts (embed)");
+    let source = root.join(FONTS_SOURCE);
+    for &component in Component::VARIANTS {
+        let target = component
+            .root(app, channel)
+            .join("Contents/Resources")
+            .join(FONTS_DIR);
+        fs_err::create_dir_all(&target)
+            .with_context(|| format!("could not create {}", target.display()))?;
+        for entry in fs_err::read_dir(&source)? {
+            let entry = entry?;
+            fs_err::copy(entry.path(), target.join(entry.file_name()))
+                .with_context(|| format!("could not copy a font into the {component} bundle"))?;
+        }
+        stamp_plist_strings(
+            &component.info_plist(app, channel),
+            &[("ATSApplicationFontsPath", FONTS_DIR)],
+        )?;
+    }
     Ok(())
 }
 

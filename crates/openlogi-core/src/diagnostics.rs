@@ -194,7 +194,7 @@ impl DiagnosticsReport {
     #[must_use]
     pub fn to_markdown(&self) -> String {
         let mut out = String::new();
-        let _ = writeln!(out, "### OpenLogi Diagnostics\n");
+        let _ = writeln!(out, "### 11mouse Diagnostics\n");
         self.write_app(&mut out);
         self.write_assets(&mut out);
         self.write_devices(&mut out);
@@ -207,7 +207,7 @@ impl DiagnosticsReport {
         let _ = writeln!(out, "**App**");
         let _ = writeln!(
             out,
-            "- OpenLogi (GUI): v{} ({})",
+            "- 11mouse (GUI): v{} ({})",
             a.gui_version, a.build_profile
         );
         let agent = match &a.agent_version {
@@ -618,13 +618,13 @@ mod tests {
     #[test]
     fn renders_header_and_sections() {
         let md = sample().to_markdown();
-        assert!(md.starts_with("### OpenLogi Diagnostics"));
+        assert!(md.starts_with("### 11mouse Diagnostics"));
         assert!(md.contains("**App**"));
         assert!(md.contains("**Assets**"));
         assert!(md.contains("**Devices (2)**"));
         assert!(md.contains("**Receivers (1)**"));
         assert!(md.contains("- Logi Bolt (VID 046d / PID c548)"));
-        assert!(md.contains("- OpenLogi (GUI): v0.6.6 (release)"));
+        assert!(md.contains("- 11mouse (GUI): v0.6.6 (release)"));
         assert!(md.contains("- Agent: v0.6.6 (connected)"));
         assert!(md.contains("- IPC protocol: GUI 1 / agent 1"));
         assert!(md.contains("- Inventory: ready"));

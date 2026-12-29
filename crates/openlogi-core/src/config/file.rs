@@ -244,6 +244,70 @@ impl Config {
     }
 }
 
+/// Start a first install from the settings of an OpenLogi on the same machine.
+///
+/// 11mouse keeps its own directory, so the two never share a file: OpenLogi
+/// refuses a config that uses keys only 11mouse knows. Copied once, when
+/// 11mouse has no config yet; OpenLogi's files are only read. Whatever stops
+/// the copy, 11mouse starts from its defaults instead.
+pub fn adopt_openlogi_config() {
+    if paths::is_dev_profile() {
+        return;
+    }
+    let (Ok(theirs), Ok(ours)) = (paths::openlogi_config_dir(), paths::config_dir()) else {
+        return;
+    };
+    match adopt_config(&theirs, &ours) {
+        Ok(true) => tracing::info!(from = %theirs.display(), "copied OpenLogi's settings"),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, "could not copy OpenLogi's settings"),
+    }
+}
+
+/// Copy the config and the ring images from `theirs` to `ours`, unless `ours`
+/// already holds a config or `theirs` has none. Returns whether it copied.
+///
+/// The config lands last: its presence is what marks the copy as done, so an
+/// interrupted one starts over.
+pub(super) fn adopt_config(theirs: &Path, ours: &Path) -> Result<bool, ConfigError> {
+    let target = ours.join(paths::CONFIG_FILE);
+    let origin = theirs.join(paths::CONFIG_FILE);
+    if target.exists() || !origin.exists() {
+        return Ok(false);
+    }
+    let (mut config, file) = ConfigFile::load_from_path(&origin)?;
+    // Consent to OpenLogi's updates says nothing about ours, so ask again.
+    config.app_settings.check_for_updates = false;
+    config.app_settings.auto_install_updates = false;
+    config.app_settings.update_prompt_seen = false;
+    let body = render_config(&config, file.source.as_deref(), &origin)?;
+
+    let write = |path: &Path, source| ConfigError::Write {
+        path: path.to_path_buf(),
+        source,
+    };
+    fs::create_dir_all(ours).map_err(|source| write(ours, source))?;
+    let images = theirs.join(paths::RING_ICONS_DIR);
+    if images.is_dir() {
+        let copies = ours.join(paths::RING_ICONS_DIR);
+        copy_files(&images, &copies).map_err(|source| write(&copies, source))?;
+    }
+    write_atomic(&target, body.as_bytes()).map_err(|source| write(&target, source))?;
+    Ok(true)
+}
+
+/// Copy the plain files directly inside `from` into `to`.
+fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        if entry.path().is_file() {
+            fs::copy(entry.path(), to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Parse `source`, applying every migration its declared `schema_version`
 /// needs. Returns the migrated config plus the version the file actually
 /// declared, so callers can tell a migrated load from an already-current one.

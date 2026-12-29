@@ -54,7 +54,7 @@ pub(super) fn sign_app_with_timestamp(
 ) -> Result<()> {
     let sh = Shell::new()?;
     let root = repo_root()?;
-    let app = root.join("target/release/bundle/osx/OpenLogi.app");
+    let app = root.join("target/release/bundle/osx/11mouse.app");
     let helper = Component::Agent.root(&app, channel);
     let overlay = Component::Overlay.root(&app, channel);
     // GUI + embedded CLI open the camera (preview / snapshot). The agent and

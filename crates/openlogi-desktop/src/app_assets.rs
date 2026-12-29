@@ -11,12 +11,12 @@ use gpui::{AssetSource, Result, SharedString};
 use openlogi_ui::action_icons::ActionIcons;
 
 /// Asset path [`AppAssets`] resolves to the embedded app logo.
-pub const LOGO: &str = "openlogi.png";
+pub const LOGO: &str = "11mouse.png";
 
 /// The 1024×1024 app icon, embedded into the binary.
 const LOGO_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../design/icon/openlogi.png"
+    "/../../fork/brand/11mouse.png"
 ));
 
 /// GPUI asset source: the app logo, the shared ring glyphs, then

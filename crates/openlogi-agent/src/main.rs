@@ -40,6 +40,8 @@ mod takeover;
 mod tray;
 #[cfg(target_os = "windows")]
 mod tray_windows;
+#[cfg(target_os = "macos")]
+mod update_check;
 
 use openlogi_core::config::Config;
 use tracing::{info, warn};
@@ -84,6 +86,7 @@ fn main() {
     // agent is wanted; a dormant agent must not bring a helper up.
     binary_watch::spawn(shutdown_tx.clone());
 
+    openlogi_core::config::adopt_openlogi_config();
     let config = Config::load_or_default().unwrap_or_else(|e| {
         warn!(error = %e, "could not load config.toml; using defaults");
         Config::default()

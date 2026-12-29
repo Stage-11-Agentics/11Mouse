@@ -16,8 +16,8 @@
   <key>CFBundleVersion</key><string>0.0.0</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSCameraUsageDescription</key><string>OpenLogi previews your Logitech webcam locally. Video never leaves your Mac.</string>
-  <!-- openlogi:// deep-link scheme. Mirror of [package.metadata.bundle]
+  <key>NSCameraUsageDescription</key><string>11mouse previews your Logitech webcam locally. Video never leaves your Mac.</string>
+  <!-- elevenmouse:// deep-link scheme. Mirror of [package.metadata.bundle]
        osx_url_schemes in Cargo.toml (which cargo-bundle uses for the release
        app) — keep the two in sync. CFBundleURLName matches the name
        cargo-bundle generates (the bundle name, not the identifier) so dev and
@@ -25,10 +25,10 @@
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
-      <key>CFBundleURLName</key><string>OpenLogi</string>
+      <key>CFBundleURLName</key><string>11mouse</string>
       <key>CFBundleURLSchemes</key>
       <array>
-        <string>openlogi</string>
+        <string>elevenmouse</string>
       </array>
     </dict>
   </array>

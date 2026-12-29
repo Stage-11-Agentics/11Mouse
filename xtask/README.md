@@ -15,10 +15,10 @@ devenv shell -- cargo run -p xtask -- <command>
   run; a job it cannot is skipped with a reason, never passed.
 - `macos icon` — compile `design/icon/openlogi.icon` into the `AppIcon.icns` and
   `Assets.car` under `crates/openlogi-desktop/icon/`.
-- `macos bundle [--channel dev|production]` — build `OpenLogi.app` and embed the
+- `macos bundle [--channel dev|production]` — build `11mouse.app` and embed the
   agent and overlay helpers.
 - `macos dev-bundle --binary <path>` — wrap a freshly built desktop binary in
-  `target/dev/OpenLogi.app`. Driven by the Cargo runner, not run by hand.
+  `target/dev/11mouse.app`. Driven by the Cargo runner, not run by hand.
 - `macos dmg` — package an existing app bundle into the branded DMG.
 - `macos package` — build the app bundle, optionally sign it, then create the branded DMG.
 - `linux package` — build release binaries and package `.deb`, `.rpm`, and
@@ -40,7 +40,7 @@ written explicitly and read back:
 
 | channel | app | agent helper | overlay helper |
 |---|---|---|---|
-| `production` | `org.openlogi.openlogi` / OpenLogi | `org.openlogi.agent` / OpenLogi Agent | `org.openlogi.overlay` / OpenLogi Overlay |
+| `production` | `com.stage11.11mouse` / 11mouse | `com.stage11.11mouse.agent` / 11mouse Agent | `com.stage11.11mouse.overlay` / 11mouse Overlay |
 | `dev` | the same, suffixed `-dev` / ` Dev` | | |
 
 `macos bundle` defaults to `--channel dev`, so a local build can never claim the
@@ -59,9 +59,9 @@ CI can cross-compile either distribution architecture.
 
 ### The dev bundle
 
-`macos dev-bundle` assembles `target/dev/OpenLogi.app` around the binary Cargo
+`macos dev-bundle` assembles `target/dev/11mouse.app` around the binary Cargo
 just built, so `cargo run -p openlogi-desktop` gets an app name, a Dock icon, an
-`openlogi://` registration and a stable signed identity. It reuses everything
+`elevenmouse://` registration and a stable signed identity. It reuses everything
 `macos bundle` uses — the identity table, the helper table, the `Info.plist`
 templates — which is the point: the two were separate implementations until
 they drifted far enough that the dev overlay shipped without an icon and the
@@ -158,7 +158,7 @@ multiple commands or handle real error/resource boundaries.
 
 ## Maintenance rules
 
-- Use `xshell` for short-lived external tools such as `cargo`, `create-dmg`,
+- Use `xshell` for short-lived external tools such as `cargo`, `uvx`,
   `codesign`, and `nfpm`.
 - Use `std::process::Command` only when a command needs explicit process
   lifetime, streaming, or stdout/stderr control.

@@ -695,7 +695,7 @@ fn protocol_skew_is_reported_as_a_safe_agent_only_error() {
 fn unreachable_handshake_and_timeout_failures_are_safe_and_agent_only() {
     let endpoint = ConnectError::Endpoint(io::Error::other("/Users/private/agent.sock"));
     let endpoint_error = safe_connect_error(&endpoint).to_string();
-    assert!(endpoint_error.contains("running OpenLogi Agent"));
+    assert!(endpoint_error.contains("running 11mouse Agent"));
     assert!(endpoint_error.contains("no direct-hardware fallback"));
     assert!(!endpoint_error.contains("/Users/private"));
 

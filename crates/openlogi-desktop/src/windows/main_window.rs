@@ -8,7 +8,7 @@
 
 use gpui::{App, AppContext as _, Bounds, Size, Styled as _, WindowBounds, WindowOptions, px};
 use gpui_component::{ActiveTheme as _, Root};
-use openlogi_core::brand::APP_ID;
+use openlogi_core::brand::{APP_ID, APP_NAME};
 use tracing::warn;
 
 use crate::app::AppView;
@@ -33,7 +33,7 @@ fn window_options(cx: &mut App) -> WindowOptions {
         // Linux: transparent chrome so `AppView::render` can draw a client-side
         // `TitleBar` (the compositor declines server-side decorations and gpui's
         // fallback is unpainted). macOS/Windows keep their native titlebar.
-        titlebar: Some(titlebar_options("OpenLogi")),
+        titlebar: Some(titlebar_options(APP_NAME)),
         ..WindowOptions::default()
     }
 }

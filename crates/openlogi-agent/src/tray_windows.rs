@@ -6,7 +6,7 @@
 //! but the user has no way to tell, or to get the window back (#347).
 //!
 //! The menu is smaller than macOS's: Settings / About / Check-for-Updates go
-//! through `openlogi://` deeplinks there, and Windows has no scheme
+//! through `elevenmouse://` deeplinks there, and Windows has no scheme
 //! registration yet — so just "Show Main Window" (also the left-click action)
 //! and "Quit OpenLogi". Show focuses the running GUI if there is one (a
 //! second launch would exit on the `openlogi.lock` singleton) or spawns the

@@ -5,7 +5,7 @@
 //! Updates) and "Quit OpenLogi"; the GitHub/help links live in the GUI's own
 //! menu bar, not here. Clicks fire on the main thread's AppKit run loop.
 //!
-//! GUI-directed actions open [`DeeplinkCommand`] `openlogi://` URLs which macOS
+//! GUI-directed actions open [`DeeplinkCommand`] `elevenmouse://` URLs which macOS
 //! delivers to the GUI via Apple Events — works for both cold start (app
 //! launched then URL delivered) and warm reactivation (URL delivered to the
 //! running app).
@@ -69,14 +69,11 @@ thread_local! {
 /// The menu-bar glyph for `icon`: a monochrome template the system tints for
 /// the current menu bar, not the app icon itself — which is why these are
 /// hand-drawn silhouettes rather than renders of the Icon Composer documents.
-/// The OpenLogi glyph is the Datasheet Mono mark: the Actions Ring keypad,
-/// eight filled cells around an outlined centre (the fork's
-/// `fork/preview/tray_glyph.swift` draws it). The trackball glyph is the
-/// Trackball icon's mark (`fork/app-icon/trackball.swift` draws both).
+/// The mouse glyph is the 11mouse mark (`fork/brand/draw.swift` draws it); the
+/// trackball glyph is the Trackball icon's (`fork/app-icon/trackball.swift`).
 const fn glyph(icon: AppIcon) -> &'static [u8] {
     match icon {
-        AppIcon::Openlogi => include_bytes!("../assets/tray-icon@2x.png"),
-        AppIcon::Prism => include_bytes!("../assets/tray-icon-prism@2x.png"),
+        AppIcon::Mouse => include_bytes!("../assets/tray-icon@2x.png"),
         AppIcon::Trackball => include_bytes!("../assets/tray-icon-trackball@2x.png"),
     }
 }
@@ -94,7 +91,7 @@ pub fn set_icon(icon: AppIcon) {
         };
         TRAY.with_borrow(|state| {
             if let Some(state) = state.as_ref() {
-                status_item::set_png_icon(&state.item, mtm, glyph(icon), "OpenLogi");
+                status_item::set_png_icon(&state.item, mtm, glyph(icon), brand::APP_NAME);
             }
         });
     });
@@ -272,7 +269,7 @@ fn open_url(url: &str) {
     }
 }
 
-/// Route a GUI-directed [`DeeplinkCommand`] through the `openlogi://` scheme.
+/// Route a GUI-directed [`DeeplinkCommand`] through the `elevenmouse://` scheme.
 /// macOS launches the GUI (cold start) or hands the URL to the running app.
 fn open_command(command: DeeplinkCommand) {
     open_url(&command.to_url());
@@ -429,7 +426,7 @@ fn install_status_item(
 ) {
     let target = MenuTarget::new(mtm);
     let status_item = status_item::create_status_item();
-    status_item::set_png_icon(&status_item, mtm, glyph(app_icon), "OpenLogi");
+    status_item::set_png_icon(&status_item, mtm, glyph(app_icon), brand::APP_NAME);
     TRAY.with_borrow_mut(|slot| {
         *slot = Some(TrayState {
             item: status_item.clone(),
@@ -452,7 +449,11 @@ fn build_menu(mtm: MainThreadMarker, target: &MenuTarget) -> Retained<objc2_app_
     // corner stamp does. Disabled, so it reads as a label, not a command.
     let placard = status_item::new_placard_item(
         mtm,
-        concat!("OpenLogi ", env!("CARGO_PKG_VERSION"), " \u{b7} Stage 11"),
+        &format!(
+            "{} {} \u{b7} Stage 11",
+            brand::APP_NAME,
+            env!("CARGO_PKG_VERSION")
+        ),
     );
     menu.addItem(&placard);
     status_item::add_separator(&menu, mtm);

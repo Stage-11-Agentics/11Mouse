@@ -260,8 +260,7 @@ fn icon_card(icon: AppIcon, selected: bool, pal: Palette) -> impl IntoElement {
 /// translated — the same reasoning as the theme names in the grid above.
 fn icon_label(icon: AppIcon) -> SharedString {
     match icon {
-        AppIcon::Openlogi => "OpenLogi".into(),
-        AppIcon::Prism => "Prism".into(),
+        AppIcon::Mouse => "Mouse".into(),
         AppIcon::Trackball => "Trackball".into(),
     }
 }

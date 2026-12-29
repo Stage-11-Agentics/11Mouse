@@ -1,9 +1,9 @@
-//! Assemble the throwaway `target/dev/OpenLogi.app` that `cargo run -p
+//! Assemble the throwaway `target/dev/11mouse.app` that `cargo run -p
 //! openlogi-desktop` launches.
 //!
 //! A bare `target/debug/openlogi-desktop` has no `Info.plist` and no
 //! `Resources`, so macOS falls back to the executable name and a generic icon,
-//! registers no `openlogi://` handler, and gives TCC nothing stable to key a
+//! registers no `elevenmouse://` handler, and gives TCC nothing stable to key a
 //! grant to. Wrapping the build in a real bundle fixes all four — and doing it
 //! here rather than in the cargo runner means the dev and shipped bundles are
 //! assembled by the same code: one identity table ([`identity::Channel`]), one
@@ -59,7 +59,7 @@ pub(crate) struct Args {
 
 pub(crate) fn run(args: &Args) -> Result<()> {
     let root = repo_root()?;
-    let app = root.join("target/dev/OpenLogi.app");
+    let app = root.join("target/dev/11mouse.app");
     let profile = BuildProfile::of(&args.binary)?;
 
     processes::reap_leftovers(&app, &root.join("target"))?;
@@ -244,7 +244,7 @@ fn sign_order(app: &Path, components: &[Component]) -> Vec<PathBuf> {
     targets
 }
 
-/// Register the bundle so `openlogi://` resolves to the dev build.
+/// Register the bundle so `elevenmouse://` resolves to the dev build.
 ///
 /// Dev and release register the same scheme and LaunchServices routes to
 /// whichever registered last, so this also re-asserts the dev build after an
@@ -261,7 +261,9 @@ fn register_with_launch_services(app: &Path) -> Result<()> {
         .run()
         .is_err()
     {
-        println!("    warning: lsregister failed; openlogi:// may open the installed app instead");
+        println!(
+            "    warning: lsregister failed; elevenmouse:// may open the installed app instead"
+        );
     }
     Ok(())
 }

@@ -54,9 +54,8 @@ in
       shellcheck
       shfmt
     ]
-    # create-dmg is macOS-only (meta.platforms = darwin); an unconditional entry
-    # breaks evaluation of the shell on Linux.
-    ++ pkgs.lib.optionals pkgs.stdenv.isDarwin [ create-dmg ]
+    # uv runs the pinned dmgbuild that makes the macOS disk image.
+    ++ pkgs.lib.optionals pkgs.stdenv.isDarwin [ uv ]
     # The Linux build and GUI runtime use these libraries directly; declare
     # them instead of relying on transitive packages or the host environment.
     ++ pkgs.lib.optionals pkgs.stdenv.isLinux [

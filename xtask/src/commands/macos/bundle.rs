@@ -1,4 +1,4 @@
-//! Assembling `OpenLogi.app`: the order the pieces go in, and why.
+//! Assembling `11mouse.app`: the order the pieces go in, and why.
 
 mod embed;
 pub(crate) mod identity;
@@ -30,18 +30,23 @@ pub(crate) enum DistributionTarget {
     Aarch64,
     #[value(name = "x86_64-apple-darwin")]
     X8664,
+    /// Both of the above in one bundle, so there is one file to download.
+    Universal,
 }
 
 impl DistributionTarget {
-    fn triple(self) -> &'static str {
+    /// Every Rust target this one is built from. The first also names the
+    /// directory `cargo bundle` assembles the app in.
+    fn triples(self) -> &'static [&'static str] {
         match self {
-            Self::Aarch64 => "aarch64-apple-darwin",
-            Self::X8664 => "x86_64-apple-darwin",
+            Self::Aarch64 => &["aarch64-apple-darwin"],
+            Self::X8664 => &["x86_64-apple-darwin"],
+            Self::Universal => &["aarch64-apple-darwin", "x86_64-apple-darwin"],
         }
     }
 }
 
-/// Build `OpenLogi.app` wearing `channel`'s identity, signing it with whatever
+/// Build `11mouse.app` wearing `channel`'s identity, signing it with whatever
 /// local identity is available (dev) or leaving it unsigned (production).
 pub(crate) fn run(channel: Channel) -> Result<()> {
     build_bundle(channel, None, None)
@@ -56,6 +61,19 @@ pub(crate) fn run_for_distribution(
     build_bundle(Channel::Production, sign_identity, target)
 }
 
+/// Sign the bundle [`run_for_distribution`] left unsigned, once it proves to
+/// carry the shipped identity.
+pub(crate) fn sign_for_distribution(identity: &str) -> Result<()> {
+    let app = repo_root()?.join("target/release/bundle/osx/11mouse.app");
+    ensure_dir(&app)?;
+    identity::verify(&app, Channel::Production, Component::VARIANTS)?;
+    signing::sign_app_with_timestamp(
+        identity,
+        signing::TimestampMode::Secure,
+        Channel::Production,
+    )
+}
+
 fn build_bundle(
     channel: Channel,
     sign_identity: Option<&str>,
@@ -65,7 +83,8 @@ fn build_bundle(
     let sh = Shell::new()?;
     let _repo = sh.push_dir(&root);
     let xcode_env = xcode::env()?;
-    let target_triple = target.map(DistributionTarget::triple);
+    let triples = target.map_or(&[][..], DistributionTarget::triples);
+    let target_triple = triples.first().copied();
     let release_dir = release_dir(&root, target_triple);
 
     println!("==> app icon");
@@ -94,7 +113,14 @@ fn build_bundle(
             .envs(xcode_env.iter().map(|(key, value)| (key, value)))
             .run()?;
     }
-    embed::build_release_binaries(&root, &xcode_env, target_triple)?;
+    embed::build_release_binaries(&root, &xcode_env, triples)?;
+    // Where the finished executables are: one build's own directory, or the
+    // merged copies of several.
+    let binaries = if triples.len() > 1 {
+        embed::merge_architectures(&root, triples)?
+    } else {
+        release_dir.clone()
+    };
     let target_args: Vec<&str> = target_triple
         .into_iter()
         .flat_map(|triple| ["--target", triple])
@@ -108,14 +134,16 @@ fn build_bundle(
             .run()?;
     }
 
-    let built_app = release_dir.join("bundle/osx/OpenLogi.app");
+    let built_app = release_dir.join("bundle/osx/11mouse.app");
     ensure_dir(&built_app)?;
-    let app = root.join("target/release/bundle/osx/OpenLogi.app");
+    let app = root.join("target/release/bundle/osx/11mouse.app");
     move_to_canonical_path(&built_app, &app)?;
     AppBundle.install(&app)?;
-    embed::embed_helpers(&root, &release_dir, &app, channel)?;
+    embed::embed_app(&binaries, &app)?;
+    embed::embed_helpers(&root, &binaries, &app, channel)?;
     embed::write_agent_launch_plist(&app, channel)?;
-    embed::embed_cli(&release_dir, &app)?;
+    embed::embed_cli(&binaries, &app)?;
+    embed::embed_fonts(&root, &app, channel)?;
     embed::verify_bundle_binaries(&app, channel)?;
     info_plist::stamp_privacy_usage_descriptions(&app)?;
     // Identity first, then the checks, then signing — a signature seals the
@@ -175,13 +203,13 @@ mod tests {
     #[test]
     fn native_bundle_already_has_the_canonical_path() {
         let root = tempfile::tempdir().unwrap();
-        let app = release_dir(root.path(), None).join("bundle/osx/OpenLogi.app");
+        let app = release_dir(root.path(), None).join("bundle/osx/11mouse.app");
         fs_err::create_dir_all(&app).unwrap();
         fs_err::write(app.join("binary"), []).unwrap();
 
         assert_eq!(
             app,
-            root.path().join("target/release/bundle/osx/OpenLogi.app")
+            root.path().join("target/release/bundle/osx/11mouse.app")
         );
         move_to_canonical_path(&app, &app).unwrap();
         assert!(app.join("binary").is_file());
@@ -191,8 +219,8 @@ mod tests {
     fn cross_compiled_bundle_replaces_the_canonical_app() {
         let root = tempfile::tempdir().unwrap();
         let source =
-            release_dir(root.path(), Some("x86_64-apple-darwin")).join("bundle/osx/OpenLogi.app");
-        let destination = root.path().join("target/release/bundle/osx/OpenLogi.app");
+            release_dir(root.path(), Some("x86_64-apple-darwin")).join("bundle/osx/11mouse.app");
+        let destination = root.path().join("target/release/bundle/osx/11mouse.app");
         fs_err::create_dir_all(&source).unwrap();
         fs_err::write(source.join("new"), []).unwrap();
         fs_err::create_dir_all(&destination).unwrap();

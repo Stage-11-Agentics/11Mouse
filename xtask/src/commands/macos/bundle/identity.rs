@@ -56,7 +56,7 @@ impl From<Channel> for openlogi_core::paths::Profile {
 /// newly added component without anyone remembering to extend a list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Display, VariantArray)]
 pub(crate) enum Component {
-    /// `OpenLogi.app` itself.
+    /// `11mouse.app` itself.
     #[strum(serialize = "app")]
     App,
     /// The always-on agent: the process that owns the hook and holds the

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use tracing::{info, warn};
 
 /// Set when the agent announced a deliberate suite shutdown (the tray's Quit
-/// arrives as the `openlogi://quit` deep link before the agent exits) — the
+/// arrives as the `elevenmouse://quit` deep link before the agent exits) — the
 /// unreachable→spawn reflex has been observed resurrecting the agent seconds
 /// after Quit. Never cleared: this process is quitting too.
 static SUITE_QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -165,7 +165,7 @@ fn current_uid() -> Option<u32> {
 
 /// Resolve the agent executable relative to the running GUI: a sibling in the
 /// cargo target dir (dev, and the flat Windows install layout), else the
-/// embedded `OpenLogi Agent.app` login-item helper (packaged macOS build).
+/// embedded `11mouse Agent.app` login-item helper (packaged macOS build).
 fn agent_binary_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;

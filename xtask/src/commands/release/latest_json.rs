@@ -9,7 +9,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 // The manifest advertises the identity the shipped bundle is stamped with, so
 // both come from one constant.
-use openlogi_core::brand::APP_ID;
+use openlogi_core::brand::{APP_ID, RELEASE_TAG_PREFIX, release_tag_url};
 
 const CHANNEL: &str = "stable";
 const MACOS_MINIMUM_OS_VERSION: &str = "13.0";
@@ -25,10 +25,11 @@ pub(crate) struct Args {
     /// Output manifest path.
     #[arg(long, default_value = "dist/latest.json")]
     output: PathBuf,
-    /// Release tag, for example `v0.2.0`.
+    /// Release tag, for example `11mouse-v1.0.0`.
     #[arg(long, env = "GITHUB_REF_NAME")]
     tag: String,
-    /// Public update base URL, for example `https://updates.openlogi.org`.
+    /// Where a tag's files are served from, without the tag: for a GitHub
+    /// release `https://github.com/<owner>/<repo>/releases/download`.
     #[arg(long, env = "OPENLOGI_UPDATE_BASE_URL")]
     base_url: String,
     /// Also emit the per-arch Windows `.msi`/`.zip` entries. Off by default so
@@ -78,12 +79,13 @@ struct Classified {
 }
 
 pub(crate) fn run(args: &Args) -> Result<()> {
-    let version = args.tag.strip_prefix('v').unwrap_or(&args.tag).to_string();
-    let release_base = format!(
-        "{}/releases/{}",
-        args.base_url.trim_end_matches('/'),
-        args.tag
-    );
+    let Some(version) = args.tag.strip_prefix(RELEASE_TAG_PREFIX) else {
+        bail!(
+            "{} is not one of our release tags: they start with {RELEASE_TAG_PREFIX}",
+            args.tag
+        );
+    };
+    let release_base = format!("{}/{}", args.base_url.trim_end_matches('/'), args.tag);
     let assets = collect_assets(&args.dist, &release_base, args.include_windows)?;
     // The DMGs are the publish gate's guaranteed artifact set; the Windows
     // legs are best-effort per arch (a failed leg publishes without them), so
@@ -95,16 +97,13 @@ pub(crate) fn run(args: &Args) -> Result<()> {
     let manifest = Manifest {
         schema_version: 1,
         app_id: APP_ID,
-        version,
+        version: version.to_owned(),
         tag: args.tag.clone(),
         channel: CHANNEL,
         published_at: OffsetDateTime::from(SystemTime::now())
             .format(&Rfc3339)
             .context("could not format current timestamp")?,
-        release_url: format!(
-            "https://github.com/AprilNEA/OpenLogi/releases/tag/{}",
-            args.tag
-        ),
+        release_url: release_tag_url(version),
         assets,
     };
 
@@ -201,11 +200,11 @@ fn classify(name: &str) -> Option<Classified> {
     None
 }
 
-/// The `arm64`/`x86_64` suffix after the `-<os>-` marker, or `None` when the
+/// The `arm64`/`x86_64`/`universal` suffix after the `-<os>-` marker, or `None` when the
 /// stem doesn't carry one (which also filters out non-artifact archives).
 fn platform_arch(stem: &str, marker: &str) -> Option<String> {
     let (_, arch) = stem.rsplit_once(marker)?;
-    matches!(arch, "arm64" | "x86_64").then(|| arch.to_string())
+    matches!(arch, "arm64" | "x86_64" | "universal").then(|| arch.to_string())
 }
 
 #[cfg(test)]

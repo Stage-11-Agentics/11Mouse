@@ -60,6 +60,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    if let Some(outcome) = platform::updater::run_command(std::env::args().nth(1).as_deref()) {
+        return outcome;
+    }
+
     let _guard =
         match openlogi_core::single_instance::acquire(openlogi_core::single_instance::Role::Gui) {
             Ok(g) => g,
@@ -73,6 +77,7 @@ fn main() -> Result<()> {
             Err(e) => return Err(anyhow::Error::from(e).context("single-instance check")),
         };
 
+    openlogi_core::config::adopt_openlogi_config();
     let (initial_config, config_persistence) = match ConfigFile::load_or_default() {
         Ok((config, file)) => (config, ConfigPersistence::UserFile(file)),
         Err(error) => {
@@ -106,7 +111,7 @@ fn main() -> Result<()> {
     // `gpui_component::IconName`; without it `img()` / `Icon` would fail to load.
     let app = gpui_platform::application().with_assets(app_assets::AppAssets);
 
-    // URL scheme: `open openlogi://open-settings` from the agent's tray or
+    // URL scheme: `open elevenmouse://open-settings` from the agent's tray or
     // external apps. Works for both cold start (macOS launches the app then
     // delivers the URL) and warm reactivation (delivered to the running app).
     let (deeplink_tx, deeplinks) = tokio::sync::mpsc::unbounded_channel::<DeeplinkCommand>();
@@ -115,7 +120,7 @@ fn main() -> Result<()> {
             if let Some(cmd) = DeeplinkCommand::parse_url(url) {
                 let _ = deeplink_tx.send(cmd);
             } else {
-                warn!(url, "unknown openlogi:// command — ignoring");
+                warn!(url, "unknown elevenmouse:// command — ignoring");
             }
         }
     });

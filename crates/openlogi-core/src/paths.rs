@@ -1,16 +1,16 @@
 //! Per-OS application directories, following the XDG Base Directory spec on
 //! **every** platform — including macOS, so configuration lives at the
-//! familiar `~/.config/openlogi/` rather than macOS's
+//! familiar `~/.config/11mouse/` rather than macOS's
 //! `~/Library/Application Support/`.
 //!
 //! | kind   | env override        | default                       |
 //! |--------|---------------------|-------------------------------|
-//! | config | `$XDG_CONFIG_HOME`  | `~/.config/openlogi`          |
-//! | data   | `$XDG_DATA_HOME`    | `~/.local/share/openlogi`     |
-//! | state  | `$XDG_STATE_HOME`   | `~/.local/state/openlogi`     |
+//! | config | `$XDG_CONFIG_HOME`  | `~/.config/11mouse`          |
+//! | data   | `$XDG_DATA_HOME`    | `~/.local/share/11mouse`     |
+//! | state  | `$XDG_STATE_HOME`   | `~/.local/state/11mouse`     |
 //!
 //! On Windows `$HOME` falls back to `%USERPROFILE%`, so paths resolve to
-//! `%USERPROFILE%\.config\openlogi` etc.
+//! `%USERPROFILE%\.config\11mouse` etc.
 //!
 //! **Decision (#347):** the Windows location is final, not best-effort.
 //! XDG-on-every-platform is this module's deliberate design — macOS also
@@ -20,7 +20,7 @@
 //! every existing user's `config.toml` and the agent's first-run state.
 
 //! Local packaged macOS builds stamped with dev-channel identifiers use the
-//! same layout under an `openlogi-dev` app directory.
+//! same layout under an `11mouse-dev` app directory.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -29,10 +29,14 @@ use etcetera::{BaseStrategy, base_strategy::Xdg};
 use thiserror::Error;
 
 /// Production subdirectory created under each XDG base directory.
-const APP_DIR: &str = "openlogi";
+const APP_DIR: &str = "11mouse";
 /// Local macOS dev builds use a separate profile so development agents
 /// cannot take over the installed app's socket, lock, config, or asset cache.
-const DEV_APP_DIR: &str = "openlogi-dev";
+const DEV_APP_DIR: &str = "11mouse-dev";
+/// Upstream OpenLogi's directory name, read once to bring its settings over.
+const OPENLOGI_APP_DIR: &str = "openlogi";
+/// Where custom ring slot images live, under [`config_dir`].
+pub const RING_ICONS_DIR: &str = "ring-icons";
 /// The user's configuration file, under [`config_dir`].
 pub const CONFIG_FILE: &str = "config.toml";
 
@@ -174,7 +178,7 @@ pub fn home_dir() -> Result<PathBuf, PathsError> {
     Ok(xdg()?.home_dir().to_path_buf())
 }
 
-/// The raw XDG config home directory (without the `openlogi` subdirectory).
+/// The raw XDG config home directory (without the `11mouse` subdirectory).
 ///
 /// Honours an absolute `$XDG_CONFIG_HOME`; falls back to `~/.config`.
 /// Useful when reading files that belong to another app's namespace under the
@@ -184,7 +188,7 @@ pub fn xdg_config_home() -> Result<PathBuf, PathsError> {
     Ok(xdg()?.config_dir())
 }
 
-/// The raw XDG data home directory (without the `openlogi` subdirectory).
+/// The raw XDG data home directory (without the `11mouse` subdirectory).
 ///
 /// Honours an absolute `$XDG_DATA_HOME`; falls back to `~/.local/share`.
 /// The counterpart to [`xdg_config_home`] for files that belong to another
@@ -197,8 +201,8 @@ pub fn xdg_data_home() -> Result<PathBuf, PathsError> {
 
 /// Directory holding the user's `config.toml`.
 ///
-/// `$XDG_CONFIG_HOME/openlogi`, default `~/.config/openlogi`.
-/// Local macOS dev builds use `openlogi-dev` instead.
+/// `$XDG_CONFIG_HOME/11mouse`, default `~/.config/11mouse`.
+/// Local macOS dev builds use `11mouse-dev` instead.
 pub fn config_dir() -> Result<PathBuf, PathsError> {
     config_dir_for(Profile::current())
 }
@@ -206,6 +210,11 @@ pub fn config_dir() -> Result<PathBuf, PathsError> {
 /// [`config_dir`] for a named profile, for tooling outside that profile.
 pub fn config_dir_for(profile: Profile) -> Result<PathBuf, PathsError> {
     Ok(xdg_config_home()?.join(profile.app_dir()))
+}
+
+/// Where an OpenLogi installed beside 11mouse keeps its config. Read only.
+pub fn openlogi_config_dir() -> Result<PathBuf, PathsError> {
+    Ok(xdg_config_home()?.join(OPENLOGI_APP_DIR))
 }
 
 /// Full path to the user config file.
@@ -216,8 +225,8 @@ pub fn config_path() -> Result<PathBuf, PathsError> {
 /// Directory for downloaded application data; the device-render asset cache
 /// lives under `data_dir()/assets`.
 ///
-/// `$XDG_DATA_HOME/openlogi`, default `~/.local/share/openlogi`.
-/// Local macOS dev builds use `openlogi-dev` instead.
+/// `$XDG_DATA_HOME/11mouse`, default `~/.local/share/11mouse`.
+/// Local macOS dev builds use `11mouse-dev` instead.
 pub fn data_dir() -> Result<PathBuf, PathsError> {
     Ok(xdg()?.data_dir().join(app_dir()))
 }
@@ -225,8 +234,8 @@ pub fn data_dir() -> Result<PathBuf, PathsError> {
 /// Directory for logs and other rebuildable process state — the agent's
 /// rotated log files live here.
 ///
-/// `$XDG_STATE_HOME/openlogi`, default `~/.local/state/openlogi`.
-/// Local macOS dev builds use `openlogi-dev` instead.
+/// `$XDG_STATE_HOME/11mouse`, default `~/.local/state/11mouse`.
+/// Local macOS dev builds use `11mouse-dev` instead.
 pub fn state_dir() -> Result<PathBuf, PathsError> {
     let xdg = xdg()?;
     Ok(xdg
@@ -266,18 +275,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn config_dir_keeps_openlogi_under_xdg_config_home() {
-        assert!(config_dir().expect("config dir").ends_with("openlogi"));
+    fn config_dir_keeps_the_app_dir_under_xdg_config_home() {
+        assert!(config_dir().expect("config dir").ends_with("11mouse"));
     }
 
     #[test]
-    fn data_dir_keeps_openlogi_under_xdg_data_home() {
-        assert!(data_dir().expect("data dir").ends_with("openlogi"));
+    fn data_dir_keeps_the_app_dir_under_xdg_data_home() {
+        assert!(data_dir().expect("data dir").ends_with("11mouse"));
     }
 
     #[test]
-    fn runtime_dir_keeps_openlogi_suffix() {
-        assert!(runtime_dir().expect("runtime dir").ends_with("openlogi"));
+    fn runtime_dir_keeps_the_app_dir_suffix() {
+        assert!(runtime_dir().expect("runtime dir").ends_with("11mouse"));
     }
 
     #[test]
@@ -285,17 +294,17 @@ mod tests {
         assert!(
             config_dir_for(Profile::Dev)
                 .expect("dev config dir")
-                .ends_with("openlogi-dev")
+                .ends_with("11mouse-dev")
         );
         assert!(
             agent_socket_path_for(Profile::Dev)
                 .expect("dev socket")
-                .ends_with("openlogi-dev/agent.sock")
+                .ends_with("11mouse-dev/agent.sock")
         );
         assert!(
             agent_socket_path_for(Profile::Production)
                 .expect("production socket")
-                .ends_with("openlogi/agent.sock")
+                .ends_with("11mouse/agent.sock")
         );
     }
 }

@@ -1,5 +1,3 @@
-use strum::VariantArray as _;
-
 use super::super::identity;
 use super::*;
 use crate::support::fs::repo_root;
@@ -86,11 +84,11 @@ fn shipped_helper_plists_declare_the_shared_icon() {
 fn agent_service_labels_are_frozen() {
     assert_eq!(
         agent_service_label(Channel::Production),
-        "org.openlogi.agent.service"
+        "com.stage11.11mouse.agent.service"
     );
     assert_eq!(
         agent_service_label(Channel::Dev),
-        "org.openlogi.agent.service-dev"
+        "com.stage11.11mouse.agent.service-dev"
     );
 }
 
@@ -101,8 +99,8 @@ fn agent_service_labels_are_frozen() {
 #[test]
 fn agent_launch_plist_targets_the_channel_helper_and_keeps_alive() {
     for (channel, helper_dir) in [
-        (Channel::Production, "OpenLogi Agent.app"),
-        (Channel::Dev, "OpenLogi Agent Dev.app"),
+        (Channel::Production, "11mouse Agent.app"),
+        (Channel::Dev, "11mouse Agent Dev.app"),
     ] {
         let content = agent_launch_plist(channel).unwrap();
 

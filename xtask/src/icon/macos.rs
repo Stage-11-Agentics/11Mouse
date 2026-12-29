@@ -17,7 +17,7 @@ use crate::support::fs::{ensure_dir, ensure_file, repo_root};
 use crate::support::info_plist::{read_plist_string, stamp_plist_strings};
 use crate::support::xcode;
 
-/// `OpenLogi.app`'s icons: the one it wears, and the alternates it can switch
+/// `11mouse.app`'s icons: the one it wears, and the alternates it can switch
 /// to at runtime.
 pub(crate) struct AppBundle;
 
@@ -161,9 +161,8 @@ impl IconPipeline for AppBundle {
 /// This icon's Icon Composer document, relative to the repository root.
 fn document(icon: AppIcon) -> &'static str {
     match icon {
-        AppIcon::Openlogi => "design/icon/openlogi.icon",
-        AppIcon::Prism => "design/icon/openlogi-prism.icon",
-        AppIcon::Trackball => "design/icon/openlogi-trackball.icon",
+        AppIcon::Mouse => "fork/brand/11mouse.icon",
+        AppIcon::Trackball => "fork/brand/11mouse-trackball.icon",
     }
 }
 

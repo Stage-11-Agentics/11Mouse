@@ -80,18 +80,18 @@ async fn connect_to_agent() -> Result<AgentClient> {
 fn safe_connect_error(error: &ConnectError) -> anyhow::Error {
     match error {
         ConnectError::Endpoint(_) => anyhow!(
-            "could not reach the running OpenLogi Agent; start the Agent and retry (semantic \
+            "could not reach the running 11mouse Agent; start the Agent and retry (semantic \
              profile capture has no direct-hardware fallback)"
         ),
         ConnectError::Handshake(_) => anyhow!(
-            "the running OpenLogi Agent did not complete a healthy IPC handshake; restart it and \
+            "the running 11mouse Agent did not complete a healthy IPC handshake; restart it and \
              retry (no profile was written)"
         ),
         ConnectError::Skew(skew) => anyhow!(
             "{skew}; update or restart OpenLogi so both processes match (no profile was written)"
         ),
         ConnectError::Timeout => anyhow!(
-            "timed out reaching the running OpenLogi Agent; restart it and retry (semantic \
+            "timed out reaching the running 11mouse Agent; restart it and retry (semantic \
              profile capture has no direct-hardware fallback, and no profile was written)"
         ),
     }

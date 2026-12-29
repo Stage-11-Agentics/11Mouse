@@ -341,12 +341,13 @@ impl AppState {
         self.persist_config("asset-source setting");
         StateEvent::SettingsChanged.into()
     }
-    /// Record the answer to the first-run update-check prompt: enable (or leave
-    /// disabled) the check, and mark the prompt as seen so it never reappears.
+    /// Record the answer to the first-run update prompt: turn automatic updates
+    /// (the check and the install) on or leave both off, and mark the prompt as seen so it never reappears.
     /// Persists once.
     pub fn record_update_consent(&mut self, enabled: bool) -> StateEvents {
         self.config.edit(|config| {
             config.app_settings.check_for_updates = enabled;
+            config.app_settings.auto_install_updates = enabled;
             config.app_settings.update_prompt_seen = true;
         });
         self.persist_config("update-check consent");

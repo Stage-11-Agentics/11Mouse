@@ -330,7 +330,7 @@ fn persisted_action_variant_names_are_stable() {
         Action::RunShellCommand(String::new()),
         Action::Workflow(Vec::new()),
         Action::OpenApplication(
-            ApplicationTarget::new("/Applications/OpenLogi.app", "OpenLogi")
+            ApplicationTarget::new("/Applications/11mouse.app", "OpenLogi")
                 .unwrap_or_else(|error| panic!("valid target failed: {error}")),
         ),
         Action::HoldShortcut(

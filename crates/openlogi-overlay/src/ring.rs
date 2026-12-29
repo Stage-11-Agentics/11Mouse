@@ -83,7 +83,9 @@ fn custom_icon_path(
     {
         return None;
     }
-    let directory = openlogi_core::paths::config_dir().ok()?.join("ring-icons");
+    let directory = openlogi_core::paths::config_dir()
+        .ok()?
+        .join(openlogi_core::paths::RING_ICONS_DIR);
     let stem = if light_cell {
         format!("{label}.light")
     } else {

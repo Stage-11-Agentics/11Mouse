@@ -241,3 +241,60 @@ fn a_failed_backup_write_leaves_the_migration_backup_still_owed() {
         "the retried save still has the pre-migration source to write"
     );
 }
+
+/// A first 11mouse start beside OpenLogi: its settings, comments and ring
+/// images come over, its answer about updates does not, and its own files are
+/// left exactly as they were.
+#[test]
+fn a_first_install_copies_openlogis_settings_once() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let theirs = home.path().join("openlogi");
+    let ours = home.path().join("11mouse");
+    let images = theirs.join(crate::paths::RING_ICONS_DIR);
+    fs::create_dir_all(&images).expect("create OpenLogi's directories");
+    fs::write(images.join("Grin.svg"), "<svg/>").expect("write an image");
+    let original = format!(
+        "schema_version = {SCHEMA_VERSION}\n# mine\nselected_device = \"mx\"\n\n[app_settings]\napp_icon = \"prism\"\ncheck_for_updates = true\nupdate_prompt_seen = true\n"
+    );
+    let origin = theirs.join("config.toml");
+    fs::write(&origin, &original).expect("write OpenLogi's config");
+
+    assert!(adopt_config(&theirs, &ours).expect("copy"));
+
+    let target = ours.join("config.toml");
+    let config = Config::load_from_path(&target).expect("load the copy");
+    assert_eq!(config.selected_device.as_deref(), Some("mx"));
+    assert_eq!(config.app_settings.app_icon, AppIcon::Mouse);
+    assert!(!config.app_settings.check_for_updates);
+    assert!(!config.app_settings.update_prompt_seen);
+    assert!(
+        fs::read_to_string(&target)
+            .expect("read the copy")
+            .contains("# mine")
+    );
+    assert!(
+        ours.join(crate::paths::RING_ICONS_DIR)
+            .join("Grin.svg")
+            .is_file()
+    );
+    assert_eq!(fs::read_to_string(&origin).expect("read"), original);
+
+    fs::write(&origin, "schema_version = 1\n").expect("change OpenLogi's config");
+    assert!(!adopt_config(&theirs, &ours).expect("second start"));
+}
+
+/// Settings written by a newer OpenLogi are not guessed at.
+#[test]
+fn an_openlogi_config_we_cannot_read_is_left_alone() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let theirs = home.path().join("openlogi");
+    let ours = home.path().join("11mouse");
+    fs::create_dir_all(&theirs).expect("create");
+    fs::write(theirs.join("config.toml"), "schema_version = 9999\n").expect("write");
+
+    assert!(matches!(
+        adopt_config(&theirs, &ours),
+        Err(ConfigError::UnsupportedSchemaVersion { .. })
+    ));
+    assert!(!ours.exists());
+}

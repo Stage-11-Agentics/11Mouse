@@ -13,9 +13,9 @@ use bundle::identity::Channel;
 pub(crate) enum Command {
     /// Compile the macOS app icon from its Icon Composer document.
     Icon,
-    /// Build the OpenLogi.app bundle.
+    /// Build the 11mouse.app bundle.
     Bundle(BundleArgs),
-    /// Wrap a freshly built desktop binary in `target/dev/OpenLogi.app`.
+    /// Wrap a freshly built desktop binary in `target/dev/11mouse.app`.
     /// Driven by the cargo runner; not normally run by hand.
     DevBundle(dev_bundle::Args),
     /// Create the branded macOS DMG from an existing app bundle.
@@ -23,6 +23,10 @@ pub(crate) enum Command {
     /// Build the app bundle for distribution, optionally sign it, and package
     /// the branded DMG.
     Package(PackageArgs),
+    /// Sign the packaged app bundle with a Developer ID identity. Apart from
+    /// `package` so a release can hold its signing key open for seconds, not
+    /// for the build.
+    Sign(SignArgs),
 }
 
 #[derive(Parser)]
@@ -41,6 +45,17 @@ pub(crate) struct PackageArgs {
     /// Rust target to package. Omit it for the host architecture.
     #[arg(long, value_enum)]
     target: Option<bundle::DistributionTarget>,
+    /// Stop at the app bundle: a release notarizes and staples it before the
+    /// disk image is made around it.
+    #[arg(long)]
+    skip_dmg: bool,
+}
+
+#[derive(Parser)]
+pub(crate) struct SignArgs {
+    /// Developer ID identity to sign with.
+    #[arg(long, env = bundle::SIGN_IDENTITY_ENV)]
+    sign_identity: String,
 }
 
 pub(crate) fn run(command: Command) -> Result<()> {
@@ -51,7 +66,11 @@ pub(crate) fn run(command: Command) -> Result<()> {
         Command::Dmg(args) => dmg::run(&args),
         Command::Package(args) => {
             bundle::run_for_distribution(args.dmg.sign_identity.as_deref(), args.target)?;
+            if args.skip_dmg {
+                return Ok(());
+            }
             dmg::run(&args.dmg)
         }
+        Command::Sign(args) => bundle::sign_for_distribution(&args.sign_identity),
     }
 }

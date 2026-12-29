@@ -5,7 +5,9 @@ use gpui::{
     Styled as _, div, px,
 };
 use gpui_component::h_flex;
-use openlogi_core::brand::{HELP_URL, RELEASES_URL, REPO_URL};
+use openlogi_core::brand::{
+    APP_NAME, HELP_URL, RELEASES_URL, REPO_URL, UPSTREAM_NAME, UPSTREAM_URL, UPSTREAM_VERSION,
+};
 
 use super::SettingsView;
 use super::sheet::{self, Sheet};
@@ -28,12 +30,21 @@ pub(super) fn sheet(view: &Entity<SettingsView>, copied: bool, cx: &App) -> Shee
     let build = sheet::rows()
         .child(dsm::fact_row(
             tr!("about.fact_product"),
-            div().text_body().child("OpenLogi"),
+            div().text_body().child(APP_NAME),
             pal,
         ))
         .child(dsm::fact_row(
             tr!("about.fact_version"),
             dsm::readout(env!("CARGO_PKG_VERSION"), px(0.), pal),
+            pal,
+        ))
+        .child(dsm::fact_row(
+            tr!("about.fact_built_on"),
+            link_button(
+                "about-upstream",
+                format!("{UPSTREAM_NAME} {UPSTREAM_VERSION}").into(),
+                UPSTREAM_URL,
+            ),
             pal,
         ))
         .child(dsm::fact_row(

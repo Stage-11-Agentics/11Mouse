@@ -21,7 +21,7 @@ ignores:
 rule:
   all:
     - kind: string_literal
-    - regex: 'Library/(LoginItems|LaunchAgents)|OpenLogi (Agent|Overlay)( Dev)?\.app|OpenLogi(Agent|Overlay)\.app'
+    - regex: 'Library/(LoginItems|LaunchAgents)|(OpenLogi|11mouse) (Agent|Overlay)( Dev)?\.app|OpenLogi(Agent|Overlay)\.app'
     - not:
         inside:
           kind: mod_item

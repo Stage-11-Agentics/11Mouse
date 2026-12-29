@@ -1,10 +1,11 @@
-//! First-run prompt asking whether to enable the opt-in update check.
+//! First-run prompt asking whether 11mouse may keep itself up to date.
 //!
-//! Update checks default to off (the README's "no telemetry, no auto-update
-//! poller" promise). This small window — shown once, gated by
+//! Updates default to off: nothing reaches the network for them until a person
+//! agrees. This small window — shown once, gated by
 //! [`AppSettings::update_prompt_seen`](openlogi_core::config::AppSettings) —
-//! is how a user opts in on first launch. Either choice marks the prompt seen
-//! so it never reappears; "Enable" also runs one check immediately.
+//! is where they do. One yes turns on both the check and the install, so later
+//! versions arrive by themselves. Either choice marks the prompt seen so it
+//! never reappears; "Enable" also runs one check immediately.
 //!
 //! Drawn as a small sheet: a title block, the description, and the two
 //! answers under a rule, Enable the inverted primary.
@@ -52,7 +53,7 @@ impl AuxWindow for UpdateConsentView {
 pub fn open(cx: &mut App) {
     windows::open_or_focus(
         |reg| &mut reg.update_consent,
-        "OpenLogi",
+        openlogi_core::brand::APP_NAME,
         Size::new(px(380.), px(320.)),
         UpdateConsentView::new,
         cx,
@@ -232,6 +233,7 @@ mod tests {
                 let state = AppState::try_read(cx).unwrap();
                 assert!(state.app_settings().update_prompt_seen);
                 assert_eq!(state.app_settings().check_for_updates, enabled);
+                assert_eq!(state.app_settings().auto_install_updates, enabled);
             });
         }
         rust_i18n::set_locale("en");

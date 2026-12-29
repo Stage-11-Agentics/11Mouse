@@ -82,7 +82,7 @@ pub async fn run(args: ContributeArgs) -> Result<()> {
 
 async fn start(args: ContributeArgs, state_path: &Path) -> Result<()> {
     let profile_id = format!("{}-profile", args.id);
-    println!("Step 1/2: reading semantic state through the running OpenLogi Agent…");
+    println!("Step 1/2: reading semantic state through the running 11mouse Agent…");
     let captured = record_profile::capture_for_contribution(
         profile_id.clone(),
         args.name.clone(),
@@ -125,7 +125,7 @@ async fn start(args: ContributeArgs, state_path: &Path) -> Result<()> {
         args.output.display()
     );
     println!(
-        "Stop the OpenLogi Agent, keep the same physical device connected, then rerun the same command."
+        "Stop the 11mouse Agent, keep the same physical device connected, then rerun the same command."
     );
     println!(
         "The second step uses this CLI process's own HID permission and records eight read-only \

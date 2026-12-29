@@ -4,7 +4,7 @@
 //! single event — the merged device set, the asset resolver, the asset cache —
 //! and one `select!` arm per source that can change it: the agent's IPC
 //! updates, the camera scan, the Settings → Assets commands, finished
-//! downloads, and `openlogi://` deeplinks.
+//! downloads, and `elevenmouse://` deeplinks.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -42,7 +42,7 @@ pub(crate) struct Startup {
     pub(crate) updates: UnboundedReceiver<ipc::GuiUpdate>,
     /// Manual asset actions from Settings → Assets.
     pub(crate) asset_commands: UnboundedReceiver<AssetCommand>,
-    /// `openlogi://` URLs, from the tray or another app.
+    /// `elevenmouse://` URLs, from the tray or another app.
     pub(crate) deeplinks: UnboundedReceiver<DeeplinkCommand>,
 }
 

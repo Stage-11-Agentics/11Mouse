@@ -68,7 +68,7 @@ fn embed_windows_resources() {
     // rc.exe treats `\` in string literals as escapes; forward slashes are
     // accepted by every resource compiler embed-resource can drive.
     let icon = manifest_dir
-        .join("../../design/icon/openlogi.ico")
+        .join("../../fork/brand/11mouse.ico")
         .display()
         .to_string()
         .replace('\\', "/");

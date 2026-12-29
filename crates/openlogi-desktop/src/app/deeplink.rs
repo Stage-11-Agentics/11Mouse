@@ -1,4 +1,4 @@
-//! `openlogi://` command dispatch.
+//! `elevenmouse://` command dispatch.
 //!
 //! The agent's tray and external apps drive the GUI through the URL scheme
 //! rather than IPC, so every command here has to work both cold (macOS
@@ -10,7 +10,7 @@ use openlogi_core::brand::DeeplinkCommand;
 use crate::app;
 use crate::windows;
 
-/// Run one `openlogi://` command.
+/// Run one `elevenmouse://` command.
 pub fn dispatch(command: DeeplinkCommand, cx: &mut gpui::App) {
     use DeeplinkCommand as Cmd;
     match command {

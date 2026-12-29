@@ -358,10 +358,10 @@ mod tests {
         use std::path::Path;
 
         assert!(is_translocated(Path::new(
-            "/private/var/folders/ab/xy/T/AppTranslocation/1E5A/d/OpenLogi.app/Contents/MacOS/openlogi-agent"
+            "/private/var/folders/ab/xy/T/AppTranslocation/1E5A/d/11mouse.app/Contents/MacOS/openlogi-agent"
         )));
         assert!(!is_translocated(Path::new(
-            "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogiAgent.app/Contents/MacOS/openlogi-agent"
+            "/Applications/11mouse.app/Contents/Library/LoginItems/OpenLogiAgent.app/Contents/MacOS/openlogi-agent"
         )));
     }
 }

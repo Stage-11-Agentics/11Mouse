@@ -35,7 +35,7 @@ fn an_unrecognised_profile_directory_is_an_error() {
 /// The app seals its helpers, so its signature must be applied last.
 #[test]
 fn the_app_is_signed_after_everything_it_contains() {
-    let app = Path::new("/repo/target/dev/OpenLogi.app");
+    let app = Path::new("/repo/target/dev/11mouse.app");
     let order = sign_order(app, Component::VARIANTS);
     assert_eq!(order.last().unwrap(), app);
     assert_eq!(
@@ -47,6 +47,6 @@ fn the_app_is_signed_after_everything_it_contains() {
 
 #[test]
 fn skipping_the_helpers_leaves_only_the_app_to_sign() {
-    let app = Path::new("/repo/target/dev/OpenLogi.app");
+    let app = Path::new("/repo/target/dev/11mouse.app");
     assert_eq!(sign_order(app, &APP_ONLY), vec![app.to_path_buf()]);
 }

@@ -34,4 +34,4 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cargo run -q -p xtask --manifest-path "$ROOT/Cargo.toml" -- macos dev-bundle --binary "$bin"
-exec "$ROOT/target/dev/OpenLogi.app/Contents/MacOS/openlogi-desktop" "$@"
+exec "$ROOT/target/dev/11mouse.app/Contents/MacOS/openlogi-desktop" "$@"

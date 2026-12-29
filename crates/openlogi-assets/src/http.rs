@@ -28,9 +28,9 @@ use crate::index::INDEX_NAME;
 use crate::index::{FileEntry, Index};
 
 const USER_AGENT: &str = concat!(
-    "openlogi-assets/",
+    "11mouse-assets/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/AprilNEA/OpenLogi)"
+    " (+https://github.com/Stage-11-Agentics/11Mouse)"
 );
 
 /// Bound on DNS + TCP + TLS connect. Deliberately does *not* cap body-read

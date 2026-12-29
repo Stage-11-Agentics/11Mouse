@@ -10,7 +10,7 @@
 //! in a top-of-screen bar — calling `install` there is a harmless no-op.
 
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, actions};
-use openlogi_core::brand::{HELP_URL, RELEASES_URL, REPO_URL};
+use openlogi_core::brand::{APP_NAME, HELP_URL, RELEASES_URL, REPO_URL};
 use url::Url;
 
 use crate::state::AppState;
@@ -135,7 +135,7 @@ fn menus(cx: &App) -> Vec<Menu> {
     vec![
         Menu {
             // The app menu's name is the product name, not a translatable string.
-            name: "OpenLogi".into(),
+            name: APP_NAME.into(),
             disabled: false,
             items: vec![
                 MenuItem::action(tr!("about.about_openlogi"), OpenAbout),

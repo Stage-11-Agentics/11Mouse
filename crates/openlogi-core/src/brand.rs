@@ -1,5 +1,5 @@
 //! Brand constants shared across the workspace: the project's public URLs,
-//! the `openlogi://` deep-link command vocabulary, the three processes' bundle
+//! the `elevenmouse://` deep-link command vocabulary, the three processes' bundle
 //! identifiers, and the app bundle's layout — where the helpers live and what
 //! they are called on disk.
 //!
@@ -12,28 +12,52 @@
 
 use std::path::Path;
 
-/// The OpenLogi GitHub repository.
-pub const REPO_URL: &str = "https://github.com/AprilNEA/OpenLogi";
-/// The README, used as the in-app "Help" link.
-pub const HELP_URL: &str = "https://github.com/AprilNEA/OpenLogi#readme";
+/// The 11mouse GitHub repository.
+pub const REPO_URL: &str = "https://github.com/Stage-11-Agentics/11Mouse";
+/// The install and configuration guide, used as the in-app "Help" link.
+pub const HELP_URL: &str =
+    "https://github.com/Stage-11-Agentics/11Mouse/blob/stage11-ring/fork/INSTALL.md";
 /// The "latest release" page.
-pub const RELEASES_URL: &str = "https://github.com/AprilNEA/OpenLogi/releases/latest";
+pub const RELEASES_URL: &str = "https://github.com/Stage-11-Agentics/11Mouse/releases/latest";
+/// The update manifest attached to the latest GitHub release: the one feed an
+/// 11mouse build reads unless a test build names another at compile time.
+/// Upstream's feed never appears here, so 11mouse cannot install an OpenLogi
+/// release over itself.
+pub const UPDATE_MANIFEST_URL: &str =
+    "https://github.com/Stage-11-Agentics/11Mouse/releases/latest/download/latest.json";
+/// What every 11mouse release tag starts with. Upstream's tags are `v<version>`
+/// and a fork carries them, so ours are spelled apart: `11mouse-v1.0.0`.
+pub const RELEASE_TAG_PREFIX: &str = "11mouse-v";
+
+/// The app executable's flag for a windowless update: check, download, verify,
+/// swap. The agent passes it once a day.
+pub const UPDATE_FLAG: &str = "--update";
+/// The flag the updater hands the *new* executable after a swap, so the login
+/// item is registered again by the bundle that now holds it.
+pub const FINISH_UPDATE_FLAG: &str = "--finish-update";
+
+/// The project 11mouse is a fork of.
+pub const UPSTREAM_NAME: &str = "OpenLogi";
+/// Where that project lives, for the credit on the About page.
+pub const UPSTREAM_URL: &str = "https://github.com/AprilNEA/OpenLogi";
+/// The upstream release this branch sits on. Update it when rebasing.
+pub const UPSTREAM_VERSION: &str = "0.8.7";
 
 /// The application identifier: the Wayland xdg-toplevel `app_id` (and X11
 /// `WM_CLASS`) the GUI advertises, the root of the macOS bundle-id family
-/// (`org.openlogi.agent`, `org.openlogi.openlogi-dev`), and the value the Linux
+/// (`com.stage11.11mouse.agent`, `com.stage11.11mouse-dev`), and the value the Linux
 /// `.desktop` file pins as `StartupWMClass`. Defined once here so the window the
 /// compositor sees, the launcher that groups it, and the frontmost backend that
-/// self-identifies OpenLogi can never disagree. The `.desktop` file carries its
+/// self-identifies 11mouse can never disagree. The `.desktop` file carries its
 /// own literal copy (it can't reference Rust) — keep the two in sync.
-pub const APP_ID: &str = "org.openlogi.openlogi";
+pub const APP_ID: &str = "com.stage11.11mouse";
 
 /// The always-on agent's bundle identifier — the process that owns the hook and
 /// holds the Accessibility grant, shipped as a nested login item.
-pub const AGENT_ID: &str = "org.openlogi.agent";
+pub const AGENT_ID: &str = "com.stage11.11mouse.agent";
 
 /// The Actions Ring overlay's bundle identifier, the second nested login item.
-pub const OVERLAY_ID: &str = "org.openlogi.overlay";
+pub const OVERLAY_ID: &str = "com.stage11.11mouse.overlay";
 
 /// The agent's macOS launchd service label: the `Label` in the app bundle's
 /// embedded `Contents/Library/LaunchAgents/<label>.plist`, what `SMAppService`
@@ -48,7 +72,7 @@ pub const OVERLAY_ID: &str = "org.openlogi.overlay";
 /// would make the migration's "is this job ours or the old file's?" question
 /// unanswerable. Once shipped, this value is frozen the same way: renaming it
 /// orphans the registration users already approved in Login Items.
-pub const AGENT_SERVICE_LABEL: &str = "org.openlogi.agent.service";
+pub const AGENT_SERVICE_LABEL: &str = "com.stage11.11mouse.agent.service";
 
 /// What a dev build appends to every identifier above, so a local build can
 /// never claim a shipped TCC grant and System Settings shows which of the two
@@ -68,7 +92,7 @@ pub fn dev_id(id: &str) -> String {
 
 /// The app's display name: the outer bundle's `CFBundleName` and
 /// `CFBundleDisplayName`, and the root the helpers' names are formed from.
-pub const APP_NAME: &str = "OpenLogi";
+pub const APP_NAME: &str = "11mouse";
 
 /// The GUI's executable, as cargo builds it and as the macOS bundle and the
 /// Linux packages ship it. The helpers' executables are [`Helper::executable`].
@@ -125,8 +149,8 @@ impl Helper {
     #[must_use]
     pub const fn display_name(self) -> &'static str {
         match self {
-            Self::Agent => "OpenLogi Agent",
-            Self::Overlay => "OpenLogi Overlay",
+            Self::Agent => "11mouse Agent",
+            Self::Overlay => "11mouse Overlay",
         }
     }
 
@@ -191,6 +215,16 @@ impl Helper {
 pub fn helper_bundle_root(executable: &Path) -> Option<&Path> {
     let bundle = executable.ancestors().nth(3)?;
     (bundle.extension()? == "app").then_some(bundle)
+}
+
+/// The app bundle a packaged helper binary ships inside: `…/11mouse.app` for
+/// `…/11mouse.app/Contents/Library/LoginItems/11mouse Agent.app/Contents/MacOS/…`.
+/// `None` for a bare binary, or a helper bundle copied out on its own.
+#[must_use]
+pub fn app_bundle_root(helper_executable: &Path) -> Option<&Path> {
+    let helper = helper_bundle_root(helper_executable)?;
+    let app = helper.ancestors().nth(4)?;
+    (helper.parent()? == app.join(LOGIN_ITEMS_DIR) && app.extension()? == "app").then_some(app)
 }
 
 /// Whether `id` names a dev build — the inverse of [`dev_id`].
@@ -261,11 +295,11 @@ fn ends_with_ignore_ascii_case(haystack: &str, suffix: &str) -> bool {
 /// The release page for a specific version tag (e.g. the running build).
 #[must_use]
 pub fn release_tag_url(version: &str) -> String {
-    format!("{REPO_URL}/releases/tag/v{version}")
+    format!("{REPO_URL}/releases/tag/{RELEASE_TAG_PREFIX}{version}")
 }
 
 /// A GUI action the agent's tray (or any external caller) requests by opening
-/// an `openlogi://<name>` URL. macOS delivers it to the running GUI via an
+/// an `elevenmouse://<name>` URL. macOS delivers it to the running GUI via an
 /// Apple Event; the GUI parses it back into this enum and dispatches.
 ///
 /// The agent builds URLs with [`DeeplinkCommand::to_url`]; the GUI reads them
@@ -287,8 +321,10 @@ pub enum DeeplinkCommand {
 }
 
 impl DeeplinkCommand {
-    /// The URL scheme OpenLogi registers with LaunchServices.
-    pub const SCHEME: &str = "openlogi";
+    /// The URL scheme 11mouse registers with LaunchServices. Spelled out
+    /// because a scheme must start with a letter, and distinct from upstream's
+    /// so a tray click never opens an OpenLogi installed beside us.
+    pub const SCHEME: &str = "elevenmouse";
 
     /// The wire name for this command — the host component of its URL.
     #[must_use]
@@ -302,13 +338,13 @@ impl DeeplinkCommand {
         }
     }
 
-    /// Build the `openlogi://<name>` URL for this command.
+    /// Build the `elevenmouse://<name>` URL for this command.
     #[must_use]
     pub fn to_url(self) -> String {
         format!("{}://{}", Self::SCHEME, self.as_name())
     }
 
-    /// Parse a command from its wire name (the part after `openlogi://`).
+    /// Parse a command from its wire name (the part after `elevenmouse://`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -321,9 +357,9 @@ impl DeeplinkCommand {
         }
     }
 
-    /// Parse a full `openlogi://…` URL. The command lives in the URL's host
-    /// component, so any trailing path or query (`openlogi://show/`,
-    /// `openlogi://show?x=1`) is ignored. Returns `None` for a foreign scheme
+    /// Parse a full `elevenmouse://…` URL. The command lives in the URL's host
+    /// component, so any trailing path or query (`elevenmouse://show/`,
+    /// `elevenmouse://show?x=1`) is ignored. Returns `None` for a foreign scheme
     /// or an unknown command.
     #[must_use]
     pub fn parse_url(url: &str) -> Option<Self> {
@@ -338,8 +374,8 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        AGENT_ID, APP_ID, DeeplinkCommand, Helper, OVERLAY_ID, dev_id, helper_bundle_root,
-        is_dev_id, is_openlogi_foreground_id,
+        AGENT_ID, APP_ID, DeeplinkCommand, Helper, OVERLAY_ID, app_bundle_root, dev_id,
+        helper_bundle_root, is_dev_id, is_openlogi_foreground_id,
     };
 
     const ALL: [DeeplinkCommand; 5] = [
@@ -360,11 +396,11 @@ mod tests {
     #[test]
     fn parse_url_ignores_trailing_path_and_query() {
         assert_eq!(
-            DeeplinkCommand::parse_url("openlogi://show/"),
+            DeeplinkCommand::parse_url("elevenmouse://show/"),
             Some(DeeplinkCommand::Show)
         );
         assert_eq!(
-            DeeplinkCommand::parse_url("openlogi://open-settings?from=tray"),
+            DeeplinkCommand::parse_url("elevenmouse://open-settings?from=tray"),
             Some(DeeplinkCommand::OpenSettings)
         );
     }
@@ -372,8 +408,8 @@ mod tests {
     #[test]
     fn parse_url_rejects_foreign_scheme_and_unknown_command() {
         assert_eq!(DeeplinkCommand::parse_url("https://example.com/show"), None);
-        assert_eq!(DeeplinkCommand::parse_url("openlogi://bogus"), None);
-        assert_eq!(DeeplinkCommand::parse_url("openlogi://"), None);
+        assert_eq!(DeeplinkCommand::parse_url("elevenmouse://bogus"), None);
+        assert_eq!(DeeplinkCommand::parse_url("elevenmouse://"), None);
     }
 
     #[test]
@@ -388,11 +424,11 @@ mod tests {
     fn helper_bundles_are_named_after_their_display_names() {
         assert_eq!(
             Helper::Agent.bundle_dir(),
-            "Contents/Library/LoginItems/OpenLogi Agent.app"
+            "Contents/Library/LoginItems/11mouse Agent.app"
         );
         assert_eq!(
             Helper::Overlay.dev_bundle_dir(),
-            "Contents/Library/LoginItems/OpenLogi Overlay Dev.app"
+            "Contents/Library/LoginItems/11mouse Overlay Dev.app"
         );
         // Bundles built before the helpers took their display names are
         // still found, after the current layouts.
@@ -405,21 +441,31 @@ mod tests {
     #[test]
     fn a_helper_bundle_root_is_three_levels_above_its_executable() {
         let packaged = Path::new(
-            "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent.app/Contents/MacOS/openlogi-agent",
+            "/Applications/11mouse.app/Contents/Library/LoginItems/11mouse Agent.app/Contents/MacOS/openlogi-agent",
         );
         assert_eq!(
             helper_bundle_root(packaged),
             Some(Path::new(
-                "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent.app"
+                "/Applications/11mouse.app/Contents/Library/LoginItems/11mouse Agent.app"
             ))
         );
+        assert_eq!(
+            app_bundle_root(packaged),
+            Some(Path::new("/Applications/11mouse.app"))
+        );
+        assert_eq!(
+            app_bundle_root(Path::new(
+                "/tmp/11mouse Agent.app/Contents/MacOS/openlogi-agent"
+            )),
+            None
+        );
         let dev = Path::new(
-            "/Users/me/OpenLogi/target/dev/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent Dev.app/Contents/MacOS/openlogi-agent",
+            "/Users/me/11mouse/target/dev/11mouse.app/Contents/Library/LoginItems/11mouse Agent Dev.app/Contents/MacOS/openlogi-agent",
         );
         assert_eq!(
             helper_bundle_root(dev),
             Some(Path::new(
-                "/Users/me/OpenLogi/target/dev/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent Dev.app"
+                "/Users/me/11mouse/target/dev/11mouse.app/Contents/Library/LoginItems/11mouse Agent Dev.app"
             ))
         );
         assert_eq!(
@@ -432,8 +478,8 @@ mod tests {
     fn the_legacy_dotted_suffix_still_reads_as_dev() {
         // A stale `target/dev` bundle from before the rename must not fall
         // through to the production config directory and IPC socket.
-        assert!(is_dev_id("org.openlogi.agent.dev"));
-        assert!(is_dev_id("org.openlogi.openlogi.dev"));
+        assert!(is_dev_id("com.stage11.11mouse.agent.dev"));
+        assert!(is_dev_id("com.stage11.11mouse.dev"));
     }
 
     #[test]
@@ -445,8 +491,8 @@ mod tests {
 
     #[test]
     fn matching_ignores_case_but_not_position() {
-        assert!(is_dev_id("org.openlogi.agent-DEV"));
-        assert!(!is_dev_id("org.openlogi.dev-agent"));
+        assert!(is_dev_id("com.stage11.11mouse.agent-DEV"));
+        assert!(!is_dev_id("com.stage11.dev-agent"));
     }
 
     #[test]
@@ -470,7 +516,7 @@ mod tests {
 
     #[test]
     fn a_foreign_app_that_merely_starts_the_same_way_is_not_ours() {
-        assert!(!is_openlogi_foreground_id("org.openlogi.openlogi.helper"));
+        assert!(!is_openlogi_foreground_id("com.stage11.11mouse.helper"));
         assert!(!is_openlogi_foreground_id(r"c:\apps\openlogic.exe"));
         assert!(!is_openlogi_foreground_id("com.apple.Safari"));
         assert!(!is_openlogi_foreground_id(""));

@@ -11,21 +11,32 @@
 //! The manual "Check for Updates" button in Settings → Updates works regardless
 //! of the setting — it is always user-initiated — and reuses this same shared
 //! entity, so a launch-time result is already visible when the window opens.
+//!
+//! The settings window is rarely open, so the launch check alone would leave
+//! most installs behind. Once a day the agent runs this executable with
+//! [`UPDATE_FLAG`]: [`run_unattended`] does the same check, verification and
+//! swap with no window, when both switches are on.
 
 use gpui::{App, AppContext as _, Entity, Global, Subscription};
 use gpui_updater::{
-    EngineConfig, StaticManifestSource, UpdateStatus, Updater, Verification, Version,
+    EngineConfig, Installed, StaticManifestSource, UpdateEngine, UpdateStatus, Updater,
+    Verification, Version,
 };
-use openlogi_core::config::AppSettings;
+use openlogi_core::brand::{FINISH_UPDATE_FLAG, UPDATE_FLAG, UPDATE_MANIFEST_URL};
+use openlogi_core::config::{AppSettings, Config};
+use openlogi_core::single_instance::{self, InstanceError, Role};
+use tracing::info;
 
 use crate::state::AppState;
 
+/// The feed this build reads: the public one, unless the build named another
+/// (the update rehearsal in `fork/release/README.md` does).
 const MANIFEST_URL: &str = match option_env!("OPENLOGI_UPDATE_MANIFEST_URL") {
     Some(url) => url,
-    None => "https://updates.openlogi.org/channels/stable/latest.json",
+    None => UPDATE_MANIFEST_URL,
 };
 
-/// Base64 minisign public key, embedded at build time by the release workflow.
+/// Base64 minisign public key, embedded at build time by the release script.
 /// Absent in local/dev builds, which then fail closed (see [`new_entity`]).
 const MINISIGN_PUBLIC_KEY: Option<&str> = option_env!("OPENLOGI_UPDATE_MINISIGN_PUBLIC_KEY");
 
@@ -51,22 +62,102 @@ impl Global for AutoInstaller {}
 /// (local/dev) fails closed: `check` returns an error rather than installing an
 /// unverified artifact.
 pub fn new_entity(cx: &mut App) -> Entity<Updater> {
-    cx.new(|cx| {
-        let source = StaticManifestSource::new(MANIFEST_URL)
-            .os(std::env::consts::OS)
-            .arch(release_arch())
-            .format(release_format());
-        #[expect(
-            clippy::expect_used,
-            reason = "CARGO_PKG_VERSION is cargo-provided and always valid semver"
-        )]
-        let version = Version::parse(env!("CARGO_PKG_VERSION")).expect("valid embedded version");
-        let mut config = EngineConfig::new(version).verification(Verification::Strict);
-        if let Some(key) = minisign_public_key() {
-            config = config.minisign_public_key(key);
+    cx.new(|cx| Updater::new(manifest_source(), engine_config(), cx))
+}
+
+fn manifest_source() -> StaticManifestSource {
+    StaticManifestSource::new(MANIFEST_URL)
+        .os(std::env::consts::OS)
+        .arch(release_arch())
+        .format(release_format())
+}
+
+fn engine_config() -> EngineConfig {
+    #[expect(
+        clippy::expect_used,
+        reason = "CARGO_PKG_VERSION is cargo-provided and always valid semver"
+    )]
+    let version = Version::parse(env!("CARGO_PKG_VERSION")).expect("valid embedded version");
+    let config = EngineConfig::new(version).verification(Verification::Strict);
+    match minisign_public_key() {
+        Some(key) => config.minisign_public_key(key),
+        None => config,
+    }
+}
+
+/// Run the windowless half of the updater when `argument` asks for it; `None`
+/// means this is an ordinary launch of the app.
+pub fn run_command(argument: Option<&str>) -> Option<anyhow::Result<()>> {
+    match argument {
+        Some(UPDATE_FLAG) => Some(run_unattended()),
+        Some(FINISH_UPDATE_FLAG) => Some(
+            super::registration::ensure_registered()
+                .map_err(|error| anyhow::anyhow!("could not re-register the agent: {error}")),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether the user asked for updates to arrive by themselves: found *and*
+/// installed. A check alone has nowhere to show its answer without a window.
+fn wants_unattended(settings: &AppSettings) -> bool {
+    settings.check_for_updates && settings.auto_install_updates
+}
+
+/// Check, download, verify and install a newer version with no window.
+///
+/// The settings window runs its own updater, so an open one wins: the swap
+/// happens under the GUI's single-instance lock, and finding it held leaves
+/// the update for the window or for tomorrow. The download is outside the lock
+/// so opening the app is refused only for the seconds the swap takes.
+fn run_unattended() -> anyhow::Result<()> {
+    if is_fork_build() {
+        info!("no signing key in this build; it never updates itself");
+        return Ok(());
+    }
+    if !wants_unattended(&Config::load_or_default()?.app_settings) {
+        info!("automatic updates are off");
+        return Ok(());
+    }
+    let engine = UpdateEngine::new(manifest_source(), engine_config());
+    let Some(release) = engine.check()? else {
+        info!(version = env!("CARGO_PKG_VERSION"), "up to date");
+        return Ok(());
+    };
+    info!(version = %release.version, "downloading an update");
+    let artifact = engine.download(&release, |_, _| {})?;
+    // The download made a directory of its own to hold this one file.
+    let cleanup = artifact.parent().map(std::path::Path::to_path_buf);
+    let installed = match single_instance::acquire(Role::Gui) {
+        Ok(_guard) => engine.install(&artifact).map_err(anyhow::Error::from),
+        Err(InstanceError::AlreadyRunning { .. }) => {
+            info!("the app is open; leaving the update to it");
+            Ok(Installed { restart_path: None })
         }
-        Updater::new(source, config, cx)
-    })
+        Err(error) => Err(error.into()),
+    };
+    if let Some(directory) = cleanup {
+        let _ = std::fs::remove_dir_all(directory);
+    }
+    if let Some(app) = installed?.restart_path {
+        info!(version = %release.version, "installed the update");
+        finish_update(&app)?;
+    }
+    Ok(())
+}
+
+/// Let the *new* bundle re-register the agent's login item, which restarts the
+/// agent on its new executable. Without it launchd keeps the registration the
+/// old bundle made until somebody opens the app.
+fn finish_update(app: &std::path::Path) -> anyhow::Result<()> {
+    let executable = app
+        .join("Contents/MacOS")
+        .join(openlogi_core::brand::GUI_EXECUTABLE);
+    let status = std::process::Command::new(&executable)
+        .arg(FINISH_UPDATE_FLAG)
+        .status()?;
+    anyhow::ensure!(status.success(), "{} {status}", executable.display());
+    Ok(())
 }
 
 /// The embedded minisign public key, trimmed, or `None` when the build did not
@@ -82,15 +173,19 @@ fn usable_key(raw: Option<&'static str>) -> Option<&'static str> {
 }
 
 /// Whether this is a fork build: no minisign key was baked in, so the updater
-/// fails closed and the build can never install an update. Upstream release
-/// builds embed the key; a Stage 11 fork is rebuilt from its branch and
-/// re-sealed instead. Settings → Updates words itself by this.
+/// fails closed and the build can never install an update. Published
+/// 11mouse releases embed the key; a build from source does not and is rebuilt
+/// from its branch instead. Settings → Updates words itself by this.
 #[must_use]
 pub fn is_fork_build() -> bool {
     minisign_public_key().is_none()
 }
 
 fn release_arch() -> &'static str {
+    // One macOS download holds both architectures.
+    if cfg!(target_os = "macos") {
+        return "universal";
+    }
     match std::env::consts::ARCH {
         "aarch64" => "arm64",
         arch => arch,
@@ -140,7 +235,31 @@ pub fn shared(cx: &App) -> Option<Entity<Updater>> {
 
 #[cfg(test)]
 mod tests {
-    use super::usable_key;
+    use openlogi_core::brand;
+    use openlogi_core::config::AppSettings;
+
+    use super::{MANIFEST_URL, usable_key, wants_unattended};
+
+    /// 11mouse must never install an OpenLogi release over itself, so the feed
+    /// a plain build reads is ours and nothing else.
+    #[test]
+    fn the_default_feed_is_our_own_releases() {
+        assert!(MANIFEST_URL.starts_with(brand::REPO_URL), "{MANIFEST_URL}");
+        assert!(!MANIFEST_URL.contains("openlogi.org"));
+    }
+
+    #[test]
+    fn unattended_updates_need_both_switches() {
+        let settings = |check_for_updates, auto_install_updates| AppSettings {
+            check_for_updates,
+            auto_install_updates,
+            ..AppSettings::default()
+        };
+        assert!(!wants_unattended(&AppSettings::default()));
+        assert!(!wants_unattended(&settings(true, false)));
+        assert!(!wants_unattended(&settings(false, true)));
+        assert!(wants_unattended(&settings(true, true)));
+    }
 
     /// Only a real key makes an upstream build; every shape of "no key" is a
     /// fork build, including a release variable set to whitespace.

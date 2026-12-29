@@ -18,4 +18,4 @@ rule:
   any:
     - pattern: '"agent.sock"'
     - pattern: '"config.toml"'
-    - pattern: '"openlogi-dev"'
+    - pattern: '"11mouse-dev"'

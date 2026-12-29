@@ -12,7 +12,7 @@ use gpui::{
 use gpui_base::Link;
 use gpui_component::{Selectable as _, h_flex, v_flex};
 use gpui_updater::{UpdateStatus, Updater};
-use openlogi_core::brand::RELEASES_URL;
+use openlogi_core::brand::{APP_NAME, RELEASES_URL};
 
 use super::sheet::{self, Sheet};
 use crate::platform::installation::{HomebrewCask, Installation, InstallationSource, LinuxPackage};
@@ -75,7 +75,7 @@ fn build_facts(build: UpdateBuild, status: &UpdateStatus, pal: Palette) -> gpui:
             .debug_selector(|| "update-upstream-facts".into())
             .child(dsm::fact_row(
                 tr!("updates.fact_build"),
-                div().text_body().child(format!("OpenLogi {version}")),
+                div().text_body().child(format!("{APP_NAME} {version}")),
                 pal,
             ))
             .child(dsm::fact_row(

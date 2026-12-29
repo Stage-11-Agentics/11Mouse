@@ -91,7 +91,7 @@ fn print_empty_notes(status: Option<&AgentStatus>) {
         Some(status) if !status.input_monitoring_granted => {
             println!("Notes:");
             println!(
-                "  - The agent does not hold Input Monitoring. Grant it to OpenLogi Agent: \
+                "  - The agent does not hold Input Monitoring. Grant it to 11mouse Agent: \
                  System Settings → Privacy & Security → Input Monitoring (the + picker \
                  cannot browse into the app bundle — use Go to Folder)."
             );

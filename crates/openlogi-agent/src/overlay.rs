@@ -206,13 +206,13 @@ mod tests {
 
     #[test]
     fn nested_overlay_path_has_expected_layout() {
-        let outer = Path::new("/Applications/OpenLogi.app");
+        let outer = Path::new("/Applications/11mouse.app");
         assert_eq!(
             outer.join(
-                "Contents/Library/LoginItems/OpenLogi Overlay.app/Contents/MacOS/openlogi-overlay"
+                "Contents/Library/LoginItems/11mouse Overlay.app/Contents/MacOS/openlogi-overlay"
             ),
             Path::new(
-                "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Overlay.app/Contents/MacOS/openlogi-overlay"
+                "/Applications/11mouse.app/Contents/Library/LoginItems/11mouse Overlay.app/Contents/MacOS/openlogi-overlay"
             )
         );
     }
