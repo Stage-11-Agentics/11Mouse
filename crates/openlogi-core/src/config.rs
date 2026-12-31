@@ -24,6 +24,8 @@ mod key_trigger;
 mod migrate;
 mod per_app;
 mod per_device;
+#[cfg(feature = "fs")]
+mod ring_history;
 mod settings;
 
 // Stacked, not `all(test, …)`: clippy reads the combined form as a test

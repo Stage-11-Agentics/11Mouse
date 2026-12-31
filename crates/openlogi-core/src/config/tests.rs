@@ -17,6 +17,7 @@ mod lighting;
 mod links;
 mod migrations;
 mod per_app;
+mod ring_history;
 mod schema;
 mod shared_ring;
 

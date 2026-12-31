@@ -6,6 +6,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, PoisonError},
+    time::SystemTime,
 };
 
 use atomic_write_file::AtomicWriteFile;
@@ -13,7 +14,10 @@ use serde::Deserialize;
 use thiserror::Error;
 use toml_edit::{DocumentMut, Item, Table};
 
-use super::{Config, SCHEMA_VERSION};
+use super::{
+    Config, SCHEMA_VERSION,
+    ring_history::{self, Editor},
+};
 use crate::paths::{self, PathsError};
 
 const CONFIG_BACKUP_GENERATIONS: usize = 5;
@@ -196,6 +200,7 @@ impl ConfigFile {
             })?;
         }
         let body = render_config(config, self.source.as_deref(), &self.path)?;
+        let edited_at = modified(&self.path);
         backup_config_once(&self.path).map_err(|source| ConfigError::Write {
             path: self.path.clone(),
             source,
@@ -209,9 +214,50 @@ impl ConfigFile {
         // it cleared. A second save from this `ConfigFile` must not rewrite
         // the backup with content that is no longer pre-migration.
         self.migrated_from = None;
-        self.source = Some(body);
+        let before = self.source.replace(body);
+        self.record_settings_edit(before.as_deref(), edited_at, config);
         Ok(())
     }
+
+    /// Note in the ring history what was changed in this file since it was
+    /// last looked at, as an edit made outside the settings app. `config` is
+    /// what the file loaded as.
+    pub fn record_outside_edits(&self, config: &Config) {
+        if self.source.is_some() {
+            self.record_ring(config, config, Editor::File, modified(&self.path));
+        }
+    }
+
+    /// Note a save by the settings app. An outside edit that came before it
+    /// is noted first, so the save is not credited with it.
+    fn record_settings_edit(
+        &self,
+        before: Option<&str>,
+        edited_at: Option<SystemTime>,
+        config: &Config,
+    ) {
+        let before = before
+            .and_then(|source| parse_config(&self.path, source).ok())
+            .map(|(before, _)| before)
+            .unwrap_or_default();
+        if edited_at.is_some() {
+            self.record_ring(&before, &before, Editor::File, edited_at);
+        }
+        self.record_ring(&before, config, Editor::Settings, None);
+    }
+
+    /// The history is a courtesy: whatever stops it, the config stands.
+    fn record_ring(&self, before: &Config, config: &Config, by: Editor, at: Option<SystemTime>) {
+        let at = at.unwrap_or_else(SystemTime::now);
+        if let Err(error) = ring_history::update(&self.path, before, config, by, at) {
+            tracing::warn!(%error, "could not update the ring history");
+        }
+    }
+}
+
+/// When `path` was last written, if it exists and the platform can say.
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|file| file.modified()).ok()
 }
 
 impl Config {
@@ -488,7 +534,7 @@ pub(super) fn config_backup_path(path: &Path, generation: usize) -> io::Result<P
     Ok(path.with_file_name(backup_name))
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     #[cfg_attr(
         not(unix),
         expect(unused_mut, reason = "only the unix path mutates the options")

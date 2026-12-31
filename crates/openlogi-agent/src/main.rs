@@ -44,7 +44,7 @@ mod tray_windows;
 #[cfg(target_os = "macos")]
 mod update_check;
 
-use openlogi_core::config::Config;
+use openlogi_core::config::{Config, ConfigFile};
 use tracing::{info, warn};
 
 fn main() -> std::process::ExitCode {
@@ -96,10 +96,16 @@ fn run() {
     binary_watch::spawn(shutdown_tx.clone());
 
     openlogi_core::config::adopt_openlogi_config();
-    let config = Config::load_or_default().unwrap_or_else(|e| {
-        warn!(error = %e, "could not load config.toml; using defaults");
-        Config::default()
-    });
+    let config = match ConfigFile::load_or_default() {
+        Ok((config, file)) => {
+            file.record_outside_edits(&config);
+            config
+        }
+        Err(e) => {
+            warn!(error = %e, "could not load config.toml; using defaults");
+            Config::default()
+        }
+    };
     // The tray renders localized strings; resolve the stored preference (or
     // the system locale) before any menu is built. A live language switch
     // reaches the running agent through `reload_config`.

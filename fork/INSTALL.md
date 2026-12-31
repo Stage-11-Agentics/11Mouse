@@ -123,6 +123,11 @@ The config is `~/.config/11mouse/config.toml` on macOS and Linux (dev builds:
   `~/.local/state/11mouse/agent.<date>.log`. Each `Actions Ring ended: ran a
   slot` line carries `app`, `slot`, `row` (near or far) and, on the rose, `line`,
   how far the pointer was from the press point. It stays on your machine.
+- **Who last changed a slot.** `~/.config/11mouse/ring-history.toml` keeps, for
+  each ring slot, its value, when it last changed and who changed it:
+  `settings` for the settings app, `file` for an edit made straight to
+  `config.toml`, which is how an agent does it. 11mouse writes it; read it
+  before you move a slot a person set by hand. It stays on your machine.
 
 ### Open the ring
 
