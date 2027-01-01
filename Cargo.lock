@@ -5514,7 +5514,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "openlogi-cli",
@@ -5523,7 +5523,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-agent"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dispatch2",
  "embed-resource",
@@ -5558,7 +5558,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-agent-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "futures-lite",
  "openlogi-core",
@@ -5573,7 +5573,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-assets"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "atomic-write-file",
  "backon",
@@ -5608,7 +5608,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-camera"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.4",
@@ -5626,7 +5626,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "atomic-write-file",
@@ -5650,7 +5650,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "atomic-write-file",
  "az",
@@ -5676,7 +5676,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "appcatalog",
@@ -5723,7 +5723,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-device"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "futures-concurrency",
  "futures-lite",
@@ -5741,11 +5741,11 @@ dependencies = [
 
 [[package]]
 name = "openlogi-device-registry"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "openlogi-fixture"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "openlogi-core",
  "serde",
@@ -5756,7 +5756,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-hid"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "atomic-write-file",
  "futures-concurrency",
@@ -5778,7 +5778,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-hidpp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -5799,7 +5799,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-hidpp-derive"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5808,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-hook"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "block2 0.6.2",
  "core-foundation 0.10.0",
@@ -5837,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-inject"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "core-foundation 0.10.0",
  "core-graphics 0.25.0",
@@ -5860,7 +5860,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-ipc"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bincode",
  "futures-lite",
@@ -5875,7 +5875,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-overlay"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -5900,7 +5900,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-permissions"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "objc2 0.6.4",
  "objc2-io-kit",
@@ -5912,7 +5912,7 @@ dependencies = [
 
 [[package]]
 name = "openlogi-ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "gpui-pre",
  "openlogi-core",
@@ -10496,7 +10496,7 @@ checksum = "32ac00cd3f8ec9c1d33fb3e7958a82df6989c42d747bd326c822b1d625283547"
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "appicon",
